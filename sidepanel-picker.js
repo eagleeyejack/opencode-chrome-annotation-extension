@@ -508,8 +508,9 @@ If you are Claude Code:
 3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
 
 If you are Antigravity:
-1. Run \`npx opencode-annotate@latest antigravity-bridge --install\`. It installs the Antigravity sidecar so Antigravity starts the bridge automatically.
-2. Tell me to restart Antigravity if the sidecar is not already running, and check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
+1. On macOS, run \`npx opencode-annotate@latest antigravity-bridge --install\`. It starts the bridge now and at every login.
+2. On Linux, tell me to run \`npx opencode-annotate@latest antigravity-bridge\` in a terminal and leave it open.
+3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
 
 Then tell me to press Try again in the extension's side panel.`;
 
