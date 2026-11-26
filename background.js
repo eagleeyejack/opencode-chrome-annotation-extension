@@ -1840,6 +1840,10 @@ function toOriginPattern(url) {
 function sessionLabel(session) {
   return session?.title || session?.id;
 }
+var SUPPORTED_AGENTS = new Set(["opencode", "claude-code", "antigravity"]);
+function normalizeAgent(agent) {
+  return typeof agent === "string" && SUPPORTED_AGENTS.has(agent) ? agent : "opencode";
+}
 function claimRequestBody(tabId, sessionId) {
   return { tabId, sessionId, extensionVersion };
 }
@@ -2169,7 +2173,7 @@ async function claimTabForSession(tab, session) {
     sessionId: session.id,
     sessionLabel: sessionLabel(session),
     projectDirectory: session?.directory || "",
-    agent: session?.agent === "claude-code" ? "claude-code" : "opencode",
+    agent: normalizeAgent(session?.agent),
     baseUrl: session.baseUrl,
     origin: toOriginPattern(tab.url),
     extensionVersion

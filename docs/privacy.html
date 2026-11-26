@@ -18,7 +18,7 @@
 Last updated: November 2026</p>
 
 <h2>What this extension does</h2>
-<p>The extension connects a browser tab to your own local <a href="https://opencode.ai">OpenCode</a> or Claude Code session so you can select an element on a page, write an instruction, and send the selected element's screenshot and metadata to that session.</p>
+<p>The extension connects a browser tab to your own local <a href="https://opencode.ai">OpenCode</a>, Claude Code, or Antigravity session so you can select an element on a page, write an instruction, and send the selected element's screenshot and metadata to that session.</p>
 
 <h2>What data is handled</h2>
 <ul>
@@ -30,7 +30,7 @@ Last updated: November 2026</p>
 </ul>
 
 <h2>Where the data goes</h2>
-<p>Nowhere but your own machine. The extension communicates exclusively with local servers on your computer, bound to <code>127.0.0.1</code> on ports <code>39240-39260</code>: the one the OpenCode plugin runs, and the Claude Code bridge if you install it. Your annotations are delivered to your own OpenCode or Claude Code session over localhost. For Claude Code, the bridge saves the screenshot to your computer's temporary folder (deleted after 7 days) and passes its file path to the session.</p>
+<p>Nowhere but your own machine. The extension communicates exclusively with local servers on your computer, bound to <code>127.0.0.1</code> on ports <code>39240-39260</code>: the one the OpenCode plugin runs, and the Claude Code or Antigravity bridges if you install them. Your annotations are delivered to your own OpenCode, Claude Code, or Antigravity session over localhost. For Claude Code and Antigravity, the bridge saves the screenshot to your computer's temporary folder (deleted after 7 days) and passes its file path to the session.</p>
 <p>The extension does not send any data to the developer, to any third-party service, or to any remote server. There is no analytics, no telemetry, no crash reporting, and no account system.</p>
 
 <h2>How data is stored</h2>
@@ -50,7 +50,7 @@ Last updated: November 2026</p>
 <p>You can disconnect a tab at any time from the side panel, which removes the session claim and queued annotations. Removing the extension removes all stored data.</p>
 
 <h2>Source code</h2>
-<p>The extension is open source under GPL-3.0: <a href="https://github.com/eagleeyejack/opencode-chrome-annotation-extension">github.com/eagleeyejack/opencode-chrome-annotation-extension</a>. It is a fork of <a href="https://github.com/JodusNodus/opencode-chrome-annotation">JodusNodus/opencode-chrome-annotation</a>. This project is not built by the OpenCode team or by Anthropic, and is not affiliated with either.</p>
+<p>The extension is open source under GPL-3.0: <a href="https://github.com/eagleeyejack/opencode-chrome-annotation-extension">github.com/eagleeyejack/opencode-chrome-annotation-extension</a>. It is a fork of <a href="https://github.com/JodusNodus/opencode-chrome-annotation">JodusNodus/opencode-chrome-annotation</a>. This project is not built by the OpenCode team, Anthropic, or Google, and is not affiliated with any of them.</p>
 
 <h2>Contact</h2>
 <p>Open a GitHub issue at the repository above if you have questions about this policy.</p>
