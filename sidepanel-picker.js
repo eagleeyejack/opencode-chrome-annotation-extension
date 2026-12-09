@@ -502,15 +502,10 @@ If you are OpenCode:
 3. Tell me to restart OpenCode.
 
 If you are Claude Code:
-The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends. Set it up to start at login instead.
-1. macOS: run \`npx opencode-annotate@latest claude-bridge --install\`. It starts the bridge now and at every login.
-2. Windows (\`--install\` is macOS only):
-   a. Run \`npm install -g opencode-annotate@latest\`. The bridge is \`<npm root -g>/opencode-annotate/claude-bridge.mjs\`.
-   b. Get the full path to node.exe with \`(Get-Command node).Source\`.
-   c. Create a Task Scheduler task for my user that runs at logon and restarts on failure, with the action \`conhost.exe --headless "<node.exe path>" "<bridge path>"\` so no console window stays open.
-   d. Start the task now.
-3. Linux: run \`npm install -g opencode-annotate@latest\`, then add a systemd user service that runs \`<full node path> <npm root -g>/opencode-annotate/claude-bridge.mjs\` with \`Restart=on-failure\` (pass \`CLAUDE_CONFIG_DIR\` if I have it set), and start it with \`systemctl --user enable --now\`.
-4. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260, and that it runs from the login entry, not from this chat.
+The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
+1. Run \`npx opencode-annotate@latest claude-bridge --install\`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
+2. If that fails (for example Linux without systemd), tell me why and ask me to run \`npx opencode-annotate@latest claude-bridge\` from my login scripts.
+3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
 
 Then tell me to press Try again in the extension's side panel.`;
 
