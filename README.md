@@ -21,9 +21,15 @@ If you are OpenCode:
 3. Tell me to restart OpenCode.
 
 If you are Claude Code:
-1. On macOS, run `npx opencode-annotate@latest claude-bridge --install`. It starts the bridge now and at every login.
-2. On Linux, tell me to run `npx opencode-annotate@latest claude-bridge` in a terminal and leave it open.
-3. Check the bridge answers `/status` on 127.0.0.1, on a port from 39240 to 39260.
+The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends. Set it up to start at login instead.
+1. macOS: run `npx opencode-annotate@latest claude-bridge --install`. It starts the bridge now and at every login.
+2. Windows (`--install` is macOS only):
+   a. Run `npm install -g opencode-annotate@latest`. The bridge is `<npm root -g>/opencode-annotate/claude-bridge.mjs`.
+   b. Get the full path to node.exe with `(Get-Command node).Source`.
+   c. Create a Task Scheduler task for my user that runs at logon and restarts on failure, with the action `conhost.exe --headless "<node.exe path>" "<bridge path>"` so no console window stays open.
+   d. Start the task now.
+3. Linux: run `npm install -g opencode-annotate@latest`, then add a systemd user service that runs `<full node path> <npm root -g>/opencode-annotate/claude-bridge.mjs` with `Restart=on-failure` (pass `CLAUDE_CONFIG_DIR` if I have it set), and start it with `systemctl --user enable --now`.
+4. Check the bridge answers `/status` on 127.0.0.1, on a port from 39240 to 39260, and that it runs from the login entry, not from this chat.
 
 Then tell me to press Try again in the extension's side panel.
 ```
@@ -45,11 +51,13 @@ On OpenCode 1, use the `"plugin"` key instead.
 
 On OpenCode 2, sessions are closed in OpenCode itself, not from the extension.
 
-For Claude Code (2.1.224 or later), start the bridge once. On macOS it then starts at login:
+For Claude Code (2.1.224 or later), the bridge has to run in the background, independent of any chat. On macOS this starts it now and at every login:
 
 ```bash
 npx opencode-annotate@latest claude-bridge --install
 ```
+
+On Windows and Linux, `--install` isn't available yet: the setup prompt above has your agent add a Task Scheduler task (Windows) or a systemd user service (Linux) instead.
 
 Your running Claude Code chats then appear in the panel next to OpenCode ones.
 
