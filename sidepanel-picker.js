@@ -502,8 +502,9 @@ If you are OpenCode:
 3. Tell me to restart OpenCode.
 
 If you are Claude Code:
-1. On macOS, run \`npx opencode-annotate@latest claude-bridge --install\`. It starts the bridge now and at every login.
-2. On Linux, tell me to run \`npx opencode-annotate@latest claude-bridge\` in a terminal and leave it open.
+The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
+1. Run \`npx opencode-annotate@latest claude-bridge --install\`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
+2. If that fails (for example Linux without systemd), tell me why and ask me to run \`npx opencode-annotate@latest claude-bridge\` from my login scripts.
 3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
 
 Then tell me to press Try again in the extension's side panel.`;
