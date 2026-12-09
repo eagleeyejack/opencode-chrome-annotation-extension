@@ -173,6 +173,9 @@ async function refreshState() {
       const response = await chrome.runtime.sendMessage({ type: "panel_get_state", tabId: tab.id });
       if (response?.ok) {
         const previousPhase = state.selection?.phase;
+        // A draft belongs to one tab's selection; drop it when the panel moves tabs.
+        if (state.tab?.id !== response.tab?.id)
+          state.draft = "";
         state.tab = response.tab;
         state.claim = response.claim;
         state.queue = Array.isArray(response.queue) ? response.queue : [];
@@ -180,8 +183,6 @@ async function refreshState() {
         if (!state.queue.length)
           state.sendFailed = null;
         state.selection = response.selection;
-        if (!response.selection)
-          state.draft = "";
         if (previousPhase !== "locked" && response.selection?.phase === "locked")
           state.focusTextarea = true;
       }
@@ -272,13 +273,24 @@ async function submitSelection(finish) {
         render();
       }, 1600);
     } else {
-      toast("error", response?.error || "Failed to add annotation");
+      await resyncAfterFailedSubmit(response?.error || "Failed to add annotation");
     }
   } catch (error) {
-    toast("error", error?.message || String(error));
+    await resyncAfterFailedSubmit(error?.message || String(error));
   }
   state.pending = false;
   render();
+}
+
+// If the background lost the picked element, show the real state (back to
+// "Select element") instead of a composer that can never submit. state.draft
+// is left alone, so the typed text is back once the element is picked again.
+async function resyncAfterFailedSubmit(message) {
+  await refreshState();
+  if (state.selection?.phase === "locked")
+    toast("error", message);
+  else
+    toast("error", "The selected element was lost. Select it again, your text is kept.");
 }
 
 async function sendQueue() {
@@ -596,7 +608,7 @@ function selectionNode() {
   const selection = state.selection;
   if (!selection)
     return null;
-  if (selection.phase !== "locked")
+  if (selection.phase !== "locked" || !selection.element)
     return null;
   const root = h("div", { className: "card" });
   const info = selection.element || {};
