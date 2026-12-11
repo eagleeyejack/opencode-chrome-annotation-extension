@@ -32,7 +32,7 @@ var CONNECTION_STATUS_TIMEOUT_MS = 1200;
 
 // extension-src/side-panel.ts
 var SIDE_PANEL_SUPPORTED = typeof chrome.sidePanel !== "undefined";
-var selectionSessions = new Map();
+var selectionSessions = createSelectionStore();
 var BROADCAST_MESSAGE_TYPES = new Set([
   "connect_tab_to_session",
   "disconnect_tab",
@@ -1309,7 +1309,7 @@ async function sendSelectionCommand(tabId, command) {
 }
 async function exitSelectionSession(tabId) {
   await sendSelectionCommand(tabId, "opc_selection_exit");
-  selectionSessions.delete(tabId);
+  await selectionSessions.delete(tabId);
 }
 async function startSelectionSession(tabId) {
   const tab = await chrome.tabs.get(tabId);
@@ -1330,7 +1330,7 @@ async function startSelectionSession(tabId) {
   if (selectionSessions.has(tabId)) {
     const reentered = await sendSelectionCommand(tabId, "opc_selection_reenter");
     if (reentered) {
-      selectionSessions.set(tabId, { phase: "hover", element: null, viewport: null });
+      await selectionSessions.set(tabId, { phase: "hover" });
       return;
     }
   }
@@ -1338,7 +1338,7 @@ async function startSelectionSession(tabId) {
     target: { tabId },
     files: ["injected/selection.js"]
   });
-  selectionSessions.set(tabId, { phase: "hover", element: null, viewport: null });
+  await selectionSessions.set(tabId, { phase: "hover" });
 }
 async function submitPanelAnnotation(tabId, message) {
   const session = selectionSessions.get(tabId);
@@ -1461,6 +1461,65 @@ function createConnectionMonitor({ claimedTabs, removeConnectionOverlay: removeC
       stop();
   }
   return { ensure, stop, check };
+}
+
+// extension-src/selection-store.ts
+// The picked element must survive the service worker being stopped while the
+// user types their instruction (Chrome stops idle workers after ~30s), so it
+// lives in storage.session, not only in memory.
+function createSelectionStore() {
+  const sessions = new Map;
+  const storageKey = "opencodeChromeAnnotationSelections";
+  function storage() {
+    return chrome.storage?.session || chrome.storage?.local;
+  }
+  async function save() {
+    const area = storage();
+    if (!area)
+      return;
+    await area.set({
+      [storageKey]: Array.from(sessions.entries())
+    });
+  }
+  function normalize(session) {
+    if (session?.phase === "locked" && session.element)
+      return { phase: "locked", element: session.element, viewport: session.viewport || null };
+    return { phase: "hover", element: null, viewport: null };
+  }
+  return {
+    async restore() {
+      const area = storage();
+      if (!area)
+        return;
+      const result = await area.get(storageKey);
+      const entries = Array.isArray(result?.[storageKey]) ? result[storageKey] : [];
+      sessions.clear();
+      for (const [tabId, session] of entries) {
+        if (Number.isFinite(Number(tabId)) && session)
+          sessions.set(Number(tabId), normalize(session));
+      }
+    },
+    has(tabId) {
+      return sessions.has(tabId);
+    },
+    get(tabId) {
+      if (tabId === undefined)
+        return;
+      return sessions.get(tabId);
+    },
+    async set(tabId, session) {
+      sessions.set(tabId, normalize(session));
+      await save();
+    },
+    async delete(tabId) {
+      if (tabId === undefined)
+        return false;
+      const deleted = sessions.delete(tabId);
+      if (deleted)
+        await save();
+      return deleted;
+    }
+  };
 }
 
 // extension-src/claims-store.ts
@@ -2033,14 +2092,9 @@ async function runMessageAction(message, tab, sender) {
       throw new Error("No active tab found");
     const reentered = await sendSelectionCommand(tab.id, "opc_selection_reenter");
     if (reentered) {
-      const session = selectionSessions.get(tab.id);
-      if (session) {
-        session.phase = "hover";
-        session.element = null;
-        session.viewport = null;
-      }
+      await selectionSessions.set(tab.id, { phase: "hover" });
     } else {
-      selectionSessions.delete(tab.id);
+      await selectionSessions.delete(tab.id);
       await startSelectionSession(tab.id);
     }
     return { ok: true };
@@ -2053,18 +2107,21 @@ async function runMessageAction(message, tab, sender) {
   }
   if (message.type === "selection_pick") {
     const selectionTabId = sender?.tab?.id;
-    const session = selectionTabId !== undefined ? selectionSessions.get(selectionTabId) : null;
-    if (session) {
-      session.phase = "locked";
-      session.element = message.element || null;
-      session.viewport = message.viewport || null;
-    }
+    // The page script only sends this while a selection is running, so record
+    // the pick even if the session entry was lost. Never lock without an element.
+    if (selectionTabId === undefined || !message.element)
+      return { ok: false, error: "Element could not be read. Try selecting it again." };
+    await selectionSessions.set(selectionTabId, {
+      phase: "locked",
+      element: message.element,
+      viewport: message.viewport || null
+    });
     return { ok: true };
   }
   if (message.type === "selection_cancel" || message.type === "selection_exited") {
     const selectionTabId = sender?.tab?.id;
     if (selectionTabId !== undefined)
-      selectionSessions.delete(selectionTabId);
+      await selectionSessions.delete(selectionTabId);
     return { ok: true };
   }
   if (message.type === "close_session") {
@@ -2322,6 +2379,7 @@ async function startAnnotationMode(tabOverride) {
 }
 chrome.tabs.onRemoved.addListener((tabId) => {
   claimedTabs.delete(tabId);
+  selectionSessions.delete(tabId).catch(() => {});
   // Preserve the annotation queue + send history when a tab closes: tab IDs
   // are never reused within a browser session, so retained entries cannot be
   // confused with a new tab, and a failing send period must not silently drop
@@ -2358,6 +2416,7 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
     injectConnectionOverlay(tabId);
 });
 async function restoreClaimState() {
+  await selectionSessions.restore();
   await claimedTabs.restore();
   await annotationQueues.restore();
   for (const [tabId, claim] of Array.from(claimedTabs.entries())) {
@@ -2380,7 +2439,7 @@ async function restoreClaimState() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!isSupportedMessage(message))
     return false;
-  handleMessage(message, sender).then((response) => {
+  stateRestored.then(() => handleMessage(message, sender)).then((response) => {
     if (BROADCAST_MESSAGE_TYPES.has(message.type))
       broadcastPanelChanged();
     sendResponse(response);
@@ -2424,6 +2483,6 @@ if (SIDE_PANEL_SUPPORTED) {
     });
   });
 }
-restoreClaimState().catch((error) => {
+var stateRestored = restoreClaimState().catch((error) => {
   warnExtension("Failed to restore tab claims", { error: error instanceof Error ? error.message : String(error) });
 });

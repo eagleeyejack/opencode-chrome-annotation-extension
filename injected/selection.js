@@ -173,6 +173,7 @@
     document.removeEventListener("mousemove", onMouseMove, true);
     document.removeEventListener("click", onClick, true);
     document.removeEventListener("keydown", onKeyDown, true);
+    window.removeEventListener("pagehide", onPageHide);
     try {
       chrome.runtime.onMessage.removeListener(onMessage);
     } catch {}
@@ -185,7 +186,15 @@
     send({ type: reason === "cancel" ? "selection_cancel" : "selection_exited" });
   }
 
+  // The picked element belongs to this document. When the page navigates away
+  // the selection is gone, so tell the background to drop its saved copy.
+  function onPageHide() {
+    if (!done)
+      exit("exited");
+  }
+
   chrome.runtime.onMessage.addListener(onMessage);
+  window.addEventListener("pagehide", onPageHide);
   document.addEventListener("mousemove", onMouseMove, true);
   document.addEventListener("click", onClick, true);
   document.addEventListener("keydown", onKeyDown, true);

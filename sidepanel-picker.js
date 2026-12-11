@@ -256,18 +256,27 @@ function sessionRowNode(item, index, linkedId) {
         state.connectingId === item.id ? h("span", { className: "session-date", text: "Connecting…" }) : null,
         h("span", { className: "session-date", text: formatRelative(item.updatedAt) })
       ]),
-      h("div", { className: "session-meta" }, [
-        agentGlyph(item.agent),
-        h("span", {
-          className: "project-dot",
-          attrs: { style: `--dot:${projectHue(item.directory)}`, "aria-hidden": "true" }
-        }),
-        h("span", {
-          className: "project-name",
-          text: projectNameFor(item.directory) || item.id,
-          attrs: { title: item.directory || item.id }
-        })
-      ])
+      h("div", { className: "session-meta" }, item.directory
+        ? [
+          agentGlyph(item.agent),
+          h("span", {
+            className: "project-dot",
+            attrs: { style: `--dot:${projectHue(item.directory)}`, "aria-hidden": "true" }
+          }),
+          h("span", {
+            className: "project-name",
+            text: projectNameFor(item.directory),
+            attrs: { title: item.directory }
+          })
+        ]
+        : [
+          agentGlyph(item.agent),
+          h("span", {
+            className: "project-name",
+            text: agentLabel(item.agent),
+            attrs: { title: agentLabel(item.agent) }
+          })
+        ])
     ])
   ]);
 }
@@ -339,6 +348,9 @@ function sessionsNode() {
     ? rawSessions.filter((item) => (item.agent || "opencode") === state.agentFilter)
     : rawSessions;
   const groups = sortedSessionGroups(sessions);
+  const projectGroups = groups.filter((group) => group.directory);
+  if (state.activeProject && !projectGroups.some((group) => group.directory === state.activeProject))
+    state.activeProject = "";
   const query = state.searchQuery.trim().toLowerCase();
   const searching = query.length > 0;
   const matches = (item) => !query
@@ -375,6 +387,7 @@ function sessionsNode() {
       on: {
         click: () => {
           state.agentFilter = tab.value;
+          state.activeProject = "";
           state.chipFit = null;
           animateListOnce();
         }
@@ -390,18 +403,18 @@ function sessionsNode() {
     }));
     return root;
   }
-  if (groups.length > 1) {
+  if (groups.length > 1 && projectGroups.length > 0) {
     // Collapsed: All + the latest projects on one auto-fitted line, with a
     // "+N projects" toggle pinned right. Expanded: the line keeps the latest
     // projects and the remaining ones flow beneath it.
     const showAllChips = state.showAllProjects || searching;
-    const chipDefs = [{ label: `All (${sessions.length})`, value: "" }].concat(groups.map((group) => ({
+    const chipDefs = [{ label: `All (${sessions.length})`, value: "" }].concat(projectGroups.map((group) => ({
       label: `${projectNameFor(group.directory)} (${group.items.length})`,
       value: group.directory
     })));
     const maxProjects = state.chipFit == null ? 3 : state.chipFit;
-    let headDefs = chipDefs.slice(0, 1 + Math.min(3, groups.length));
-    if (!showAllChips && groups.length > maxProjects)
+    let headDefs = chipDefs.slice(0, 1 + Math.min(3, projectGroups.length));
+    if (!showAllChips && projectGroups.length > maxProjects)
       headDefs = chipDefs.slice(0, 1 + maxProjects);
     if (state.activeProject && !headDefs.some((def) => def.value === state.activeProject)) {
       const activeDef = chipDefs.find((def) => def.value === state.activeProject);
@@ -503,13 +516,15 @@ If you are OpenCode:
 3. Tell me to restart OpenCode.
 
 If you are Claude Code:
-1. On macOS, run \`npx opencode-annotate@latest claude-bridge --install\`. It starts the bridge now and at every login.
-2. On Linux, tell me to run \`npx opencode-annotate@latest claude-bridge\` in a terminal and leave it open.
+The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
+1. Run \`npx opencode-annotate@latest claude-bridge --install\`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
+2. If that fails (for example Linux without systemd), tell me why and ask me to run \`npx opencode-annotate@latest claude-bridge\` from my login scripts.
 3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
 
 If you are Antigravity:
-1. On macOS, run \`npx opencode-annotate@latest antigravity-bridge --install\`. It starts the bridge now and at every login.
-2. On Linux, tell me to run \`npx opencode-annotate@latest antigravity-bridge\` in a terminal and leave it open.
+The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
+1. Run \`npx opencode-annotate@latest antigravity-bridge --install\`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
+2. If that fails (for example Linux without systemd), tell me why and ask me to run \`npx opencode-annotate@latest antigravity-bridge\` from my login scripts.
 3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
 
 Then tell me to press Try again in the extension's side panel.`;
