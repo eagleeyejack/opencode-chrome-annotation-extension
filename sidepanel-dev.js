@@ -28,7 +28,7 @@
       { id: "s10", title: "Keyword research: pSEO cluster", directory: "/Users/jackevans/Code/jacks-seo", updatedAt: ago(4300) },
       // acme-site
       { id: "s12", title: "Client feedback round 2", agent: "claude-code", directory: "/Users/jackevans/Code/clients/acme-site", updatedAt: ago(18) },
-      { id: "s13", title: "Hero video autoplay on iOS", agent: "antigravity", directory: "", updatedAt: ago(700) },
+      { id: "s13", title: "Hero video autoplay on iOS", agent: "antigravity", directory: "/Users/jackevans/Code/clients/acme-site", updatedAt: ago(700) },
       // northwind-dashboard
       { id: "s14", title: "Chart tooltips cut off on mobile", agent: "claude-code", directory: "/Users/jackevans/Code/clients/northwind-dashboard", updatedAt: ago(27) },
       { id: "s15", title: "CSV export drops timezone", agent: "antigravity", directory: "", updatedAt: ago(900) },
