@@ -236,7 +236,7 @@ function sessionRowNode(item, index, linkedId) {
   let title = "Connect this tab to this chat";
   if (state.selectMode) {
     onClick = (event) => toggleSessionSelected(item, event);
-    title = closable ? "Select this chat" : "Claude Code chats can't be closed from here";
+    title = closable ? "Select this chat" : `${agentLabel(item.agent)} chats can't be closed from here`;
   }
   return h("div", {
     className: sessionRowClass(item, isSelected),
@@ -256,18 +256,27 @@ function sessionRowNode(item, index, linkedId) {
         state.connectingId === item.id ? h("span", { className: "session-date", text: "Connecting…" }) : null,
         h("span", { className: "session-date", text: formatRelative(item.updatedAt) })
       ]),
-      h("div", { className: "session-meta" }, [
-        agentGlyph(item.agent),
-        h("span", {
-          className: "project-dot",
-          attrs: { style: `--dot:${projectHue(item.directory)}`, "aria-hidden": "true" }
-        }),
-        h("span", {
-          className: "project-name",
-          text: projectNameFor(item.directory) || item.id,
-          attrs: { title: item.directory || item.id }
-        })
-      ])
+      h("div", { className: "session-meta" }, item.directory
+        ? [
+          agentGlyph(item.agent),
+          h("span", {
+            className: "project-dot",
+            attrs: { style: `--dot:${projectHue(item.directory)}`, "aria-hidden": "true" }
+          }),
+          h("span", {
+            className: "project-name",
+            text: projectNameFor(item.directory),
+            attrs: { title: item.directory }
+          })
+        ]
+        : [
+          agentGlyph(item.agent),
+          h("span", {
+            className: "project-name",
+            text: agentLabel(item.agent),
+            attrs: { title: agentLabel(item.agent) }
+          })
+        ])
     ])
   ]);
 }
@@ -339,6 +348,9 @@ function sessionsNode() {
     ? rawSessions.filter((item) => (item.agent || "opencode") === state.agentFilter)
     : rawSessions;
   const groups = sortedSessionGroups(sessions);
+  const projectGroups = groups.filter((group) => group.directory);
+  if (state.activeProject && !projectGroups.some((group) => group.directory === state.activeProject))
+    state.activeProject = "";
   const query = state.searchQuery.trim().toLowerCase();
   const searching = query.length > 0;
   const matches = (item) => !query
@@ -366,6 +378,7 @@ function sessionsNode() {
       attrs: { role: "group", "aria-label": "Filter chats by agent" }
     }, [
       { value: "", label: "All chats" },
+      { value: "antigravity", label: "Antigravity chats" },
       { value: "claude-code", label: "Claude Code chats" },
       { value: "opencode", label: "OpenCode chats" }
     ].map((tab) => h("button", {
@@ -374,6 +387,7 @@ function sessionsNode() {
       on: {
         click: () => {
           state.agentFilter = tab.value;
+          state.activeProject = "";
           state.chipFit = null;
           animateListOnce();
         }
@@ -389,18 +403,18 @@ function sessionsNode() {
     }));
     return root;
   }
-  if (groups.length > 1) {
+  if (groups.length > 1 && projectGroups.length > 0) {
     // Collapsed: All + the latest projects on one auto-fitted line, with a
     // "+N projects" toggle pinned right. Expanded: the line keeps the latest
     // projects and the remaining ones flow beneath it.
     const showAllChips = state.showAllProjects || searching;
-    const chipDefs = [{ label: `All (${sessions.length})`, value: "" }].concat(groups.map((group) => ({
+    const chipDefs = [{ label: `All (${sessions.length})`, value: "" }].concat(projectGroups.map((group) => ({
       label: `${projectNameFor(group.directory)} (${group.items.length})`,
       value: group.directory
     })));
     const maxProjects = state.chipFit == null ? 3 : state.chipFit;
-    let headDefs = chipDefs.slice(0, 1 + Math.min(3, groups.length));
-    if (!showAllChips && groups.length > maxProjects)
+    let headDefs = chipDefs.slice(0, 1 + Math.min(3, projectGroups.length));
+    if (!showAllChips && projectGroups.length > maxProjects)
       headDefs = chipDefs.slice(0, 1 + maxProjects);
     if (state.activeProject && !headDefs.some((def) => def.value === state.activeProject)) {
       const activeDef = chipDefs.find((def) => def.value === state.activeProject);
@@ -492,7 +506,7 @@ function agentTabContent(value) {
   return brandIcon(agentOf(value).icon, 14);
 }
 
-// Pasted into OpenCode or Claude Code so the agent sets up its own side.
+// Pasted into OpenCode, Claude Code, or Antigravity so the agent sets up its own side.
 // Keep in step with the "Paste this into your agent" block in both READMEs.
 const SETUP_PROMPT = `Set up opencode-annotate so the opencode-annotate Chrome extension can send annotations to you.
 
@@ -507,12 +521,18 @@ The bridge must keep running after this chat closes. Do not start it from your o
 2. If that fails (for example Linux without systemd), tell me why and ask me to run \`npx opencode-annotate@latest claude-bridge\` from my login scripts.
 3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
 
+If you are Antigravity:
+The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
+1. Run \`npx opencode-annotate@latest antigravity-bridge --install\`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
+2. If that fails (for example Linux without systemd), tell me why and ask me to run \`npx opencode-annotate@latest antigravity-bridge\` from my login scripts.
+3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
+
 Then tell me to press Try again in the extension's side panel.`;
 
 async function copySetupPrompt() {
   try {
     await copyTextToClipboard(SETUP_PROMPT);
-    toast("success", "Copied. Paste it into OpenCode or Claude Code");
+    toast("success", "Copied. Paste it into OpenCode, Claude Code, or Antigravity");
   } catch (error) {
     toast("error", error?.message || String(error));
   }
@@ -525,7 +545,7 @@ function emptyStateNode() {
       title: "No chats yet",
       text: "Your agent is connected, but it has no chat to link to yet. This list updates on its own.",
       steps: [
-        "Send a message in OpenCode or Claude Code to start a chat",
+        "Send a message in OpenCode, Claude Code, or Antigravity to start a chat",
         "It appears here within a few seconds"
       ]
     }
@@ -534,7 +554,7 @@ function emptyStateNode() {
       text: "Nothing is answering on ports 39240–39260. Your agent can set itself up:",
       steps: [
         "Press Copy setup prompt",
-        "Paste it into OpenCode or Claude Code",
+        "Paste it into OpenCode, Claude Code, or Antigravity",
         "When it's done, press Try again"
       ],
       action: h("button", {

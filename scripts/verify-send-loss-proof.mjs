@@ -82,6 +82,8 @@ const sandbox = {
   crypto: globalThis.crypto,
   URL: globalThis.URL,
   AbortController: globalThis.AbortController,
+  setInterval: () => 1,
+  clearInterval: () => {},
   console,
 };
 vm.createContext(sandbox);
@@ -327,6 +329,36 @@ function historyJson(tabId) {
   });
   assert.ok(!JSON.stringify(hostile).includes("data:image"), "8: hostile dataUrl stripped");
   console.log("PASS 8: sent/failed attempts carry copyable snapshots; legacy records safe");
+}
+
+// ---- 9. multi-agent claim preservation -------------------------------------
+{
+  const tab = 109;
+  for (const [input, expected] of [
+    ["antigravity", "antigravity"],
+    ["claude-code", "claude-code"],
+    ["opencode", "opencode"],
+    [undefined, "opencode"],
+    ["unknown-agent", "opencode"],
+  ]) {
+    const res = await sandbox.runMessageAction(
+      {
+        type: "connect_tab_to_session",
+        session: {
+          id: `sess-${expected}`,
+          title: "Test chat",
+          directory: "/tmp/project",
+          agent: input,
+          baseUrl: "http://127.0.0.1:39240",
+        },
+      },
+      { id: tab, url: "https://example.com/" },
+      {}
+    );
+    assert.equal(res.ok, true, `9: connect_tab_to_session ok for ${String(input)}`);
+    assert.equal(claimedTabs.get(tab)?.agent, expected, `9: agent normalized to ${expected}`);
+  }
+  console.log("PASS 9: connect_tab_to_session preserves antigravity, claude-code, and opencode agents");
 }
 
 console.log("\nAll send-loss proofs passed: failed sends never drop entries.");

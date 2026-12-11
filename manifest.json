@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "OpenCode Annotate",
   "short_name": "OpenCode Annotate",
-  "version": "1.7.3",
-  "description": "Point at what's broken and send it to your coding agent, with screenshot and selector. Works with OpenCode and Claude Code.",
+  "version": "1.8.0",
+  "description": "Point at what's broken and send it to your agent with screenshot and selector. Works with OpenCode, Claude Code and Antigravity.",
   "homepage_url": "https://github.com/eagleeyejack/opencode-chrome-annotation-extension",
   "minimum_chrome_version": "114",
   "permissions": [

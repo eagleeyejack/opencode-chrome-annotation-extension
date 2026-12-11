@@ -1,16 +1,16 @@
 # OpenCode Chrome Annotation
 
-Companion Chrome extension for the [`opencode-annotate`](https://www.npmjs.com/package/opencode-annotate) package. Annotate any page in Chrome and send the screenshot, selected element metadata, and your instruction straight into your local [OpenCode](https://opencode.ai) or Claude Code session.
+Companion Chrome extension for the [`opencode-annotate`](https://www.npmjs.com/package/opencode-annotate) package. Annotate any page in Chrome and send the screenshot, selected element metadata, and your instruction straight into your local [OpenCode](https://opencode.ai), Claude Code, or Antigravity session.
 
-> Note: this project is not built by the OpenCode team or by Anthropic, and is not affiliated with either. It is a GPL-3.0 fork of [JodusNodus/opencode-chrome-annotation](https://github.com/JodusNodus/opencode-chrome-annotation) with the extension UI rebuilt as a Chrome side panel.
+> Note: this project is not built by the OpenCode team, Anthropic, or Google, and is not affiliated with any of them. It is a GPL-3.0 fork of [JodusNodus/opencode-chrome-annotation](https://github.com/JodusNodus/opencode-chrome-annotation) with the extension UI rebuilt as a Chrome side panel.
 
-The plugin side (the OpenCode plugin, local HTTP server, and screenshot handling) lives in the main repo: https://github.com/eagleeyejack/opencode-chrome-annotation
+The plugin side (the OpenCode plugin, bridges, local HTTP server, and screenshot handling) lives in the main repo: https://github.com/eagleeyejack/opencode-chrome-annotation
 
 ## Install
 
 ### Paste this into your agent
 
-Install the [Chrome extension](https://chromewebstore.google.com/detail/opencode-annotate/opcdjaoejpnkalealbpjabflbejpcmjh?hl=en), then paste this into OpenCode or Claude Code and it sets up its own side:
+Install the [Chrome extension](https://chromewebstore.google.com/detail/opencode-annotate/opcdjaoejpnkalealbpjabflbejpcmjh?hl=en), then paste this into OpenCode, Claude Code, or Antigravity and it sets up its own side:
 
 ```text
 Set up opencode-annotate so the opencode-annotate Chrome extension can send annotations to you.
@@ -24,6 +24,12 @@ If you are Claude Code:
 The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
 1. Run `npx opencode-annotate@latest claude-bridge --install`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
 2. If that fails (for example Linux without systemd), tell me why and ask me to run `npx opencode-annotate@latest claude-bridge` from my login scripts.
+3. Check the bridge answers `/status` on 127.0.0.1, on a port from 39240 to 39260.
+
+If you are Antigravity:
+The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
+1. Run `npx opencode-annotate@latest antigravity-bridge --install`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
+2. If that fails (for example Linux without systemd), tell me why and ask me to run `npx opencode-annotate@latest antigravity-bridge` from my login scripts.
 3. Check the bridge answers `/status` on 127.0.0.1, on a port from 39240 to 39260.
 
 Then tell me to press Try again in the extension's side panel.
@@ -55,6 +61,14 @@ npx opencode-annotate@latest claude-bridge --install
 This works on macOS, Windows and Linux (needs `opencode-annotate` 2.2.0 or later). It keeps the bridge running after the terminal or agent chat that ran it closes.
 
 Your running Claude Code chats then appear in the panel next to OpenCode ones.
+
+For Antigravity, the bridge also runs in the background, independent of any chat. This starts it now and at every login on macOS, Windows and Linux:
+
+```bash
+npx opencode-annotate@latest antigravity-bridge --install
+```
+
+Your Antigravity conversations then appear in the panel alongside OpenCode and Claude Code.
 
 Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/opencode-annotate/opcdjaoejpnkalealbpjabflbejpcmjh?hl=en).
 
