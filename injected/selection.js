@@ -69,16 +69,126 @@
     }
     return parts.join(" > ");
   }
+  const LOCATOR_ATTRS = [
+    "data-testid",
+    "data-test",
+    "data-cy",
+    "data-slot",
+    "data-component",
+    "name",
+    "type",
+    "placeholder",
+    "href",
+    "src",
+    "for"
+  ];
+  function describeAttributes(el) {
+    const out = {};
+    for (const name of LOCATOR_ATTRS) {
+      const value = el.getAttribute(name);
+      if (!value)
+        continue;
+      if ((name === "src" || name === "href") && /^data:/i.test(value))
+        continue;
+      out[name] = value.trim().replace(/\s+/g, " ").slice(0, 160);
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  function describeSource(el) {
+    let current = el;
+    for (let depth = 0; current && depth < 6; depth++, current = current.parentElement) {
+      const file = current.getAttribute?.("data-astro-source-file") || current.getAttribute?.("data-source-file");
+      if (file) {
+        const loc = current.getAttribute?.("data-astro-source-loc") || current.getAttribute?.("data-source-line") || "";
+        return loc ? `${file}:${loc}` : file;
+      }
+    }
+    return "";
+  }
+  function describeOpeningTag(el) {
+    const tag = el.tagName.toLowerCase();
+    const parts = [`<${tag}`];
+    for (const attr of Array.from(el.attributes || [])) {
+      const name = attr.name;
+      if (name === "value")
+        continue;
+      let val = String(attr.value || "").replace(/\s+/g, " ").trim();
+      if ((name === "src" || name === "href") && /^data:/i.test(val))
+        continue;
+      if (name === "style" && val.length > 80)
+        continue;
+      if (val.length > 80)
+        val = `${val.slice(0, 77)}...`;
+      const piece = val ? ` ${name}="${val.replace(/"/g, "&quot;")}"` : ` ${name}`;
+      if (parts.join("").length + piece.length > 296) {
+        parts.push(" ...");
+        break;
+      }
+      parts.push(piece);
+    }
+    parts.push(">");
+    return parts.join("");
+  }
+  function describeStyles(el) {
+    let cs;
+    try {
+      cs = window.getComputedStyle(el);
+    } catch {
+      return null;
+    }
+    if (!cs)
+      return null;
+    const out = {};
+    if (cs.display)
+      out.display = cs.display;
+    if (cs.position && cs.position !== "static")
+      out.position = cs.position;
+    if (cs.zIndex && cs.zIndex !== "auto")
+      out.zIndex = cs.zIndex;
+    const family = (cs.fontFamily || "").split(",")[0]?.trim().replace(/^["']|["']$/g, "") || "";
+    const font = [cs.fontWeight, cs.fontSize, family].filter(Boolean).join(" ");
+    if (font)
+      out.font = font;
+    if (cs.color)
+      out.color = cs.color;
+    if (cs.backgroundColor && cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent")
+      out.background = cs.backgroundColor;
+    if (cs.padding && cs.padding !== "0px")
+      out.padding = cs.padding;
+    if (cs.margin && cs.margin !== "0px")
+      out.margin = cs.margin;
+    if (cs.gap && cs.gap !== "normal" && cs.gap !== "0px")
+      out.gap = cs.gap;
+    if (cs.borderRadius && cs.borderRadius !== "0px")
+      out.borderRadius = cs.borderRadius;
+    return Object.keys(out).length ? out : null;
+  }
+  function describeState(el) {
+    const out = [];
+    if (el.disabled === true || el.getAttribute("aria-disabled") === "true")
+      out.push("disabled");
+    if (el.checked === true)
+      out.push("checked");
+    if (el.open === true)
+      out.push("open");
+    for (const attr of ["aria-expanded", "aria-selected", "aria-pressed", "aria-current", "aria-invalid"]) {
+      const value = el.getAttribute(attr);
+      if (value && value !== "false")
+        out.push(`${attr}=${value}`);
+    }
+    return out.length ? out : null;
+  }
   function describeElement(el) {
     const rect = el.getBoundingClientRect();
-    return {
+    const element = {
       selector: buildSelector(el),
       tag: el.tagName.toLowerCase(),
       role: inferRole(el),
       text: (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 500),
       ariaLabel: el.getAttribute("aria-label"),
       id: el.id || null,
-      className: typeof el.className === "string" ? el.className : "",
+      className: typeof el.className === "string" ? el.className.trim().replace(/\s+/g, " ") : "",
+      html: describeOpeningTag(el),
       rect: {
         x: Math.round(rect.left),
         y: Math.round(rect.top),
@@ -86,12 +196,33 @@
         height: Math.round(rect.height)
       }
     };
+    const attributes = describeAttributes(el);
+    if (attributes)
+      element.attributes = attributes;
+    const styles = describeStyles(el);
+    if (styles)
+      element.styles = styles;
+    const state = describeState(el);
+    if (state)
+      element.state = state;
+    const source = describeSource(el);
+    if (source)
+      element.source = source;
+    return element;
   }
   function describeViewport() {
+    let colorScheme = "";
+    try {
+      if (window.matchMedia)
+        colorScheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    } catch {}
     return {
       width: window.innerWidth,
       height: window.innerHeight,
-      devicePixelRatio: window.devicePixelRatio || 1
+      devicePixelRatio: window.devicePixelRatio || 1,
+      scrollX: Math.round(window.scrollX || 0),
+      scrollY: Math.round(window.scrollY || 0),
+      colorScheme
     };
   }
 

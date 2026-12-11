@@ -72,6 +72,12 @@ function toQueueSummary(entry) {
       ariaLabel: element.ariaLabel ?? null,
       id: element.id ?? null,
       className: typeof element.className === "string" ? element.className : "",
+      ...(element.html ? { html: element.html } : {}),
+      ...(element.attributes ? { attributes: element.attributes } : {}),
+      ...(element.styles ? { styles: element.styles } : {}),
+      ...(element.state ? { state: element.state } : {}),
+      ...(element.component ? { component: element.component } : {}),
+      ...(element.source ? { source: element.source } : {}),
       rect: element.rect ? {
         x: element.rect.x ?? element.rect.left ?? 0,
         y: element.rect.y ?? element.rect.top ?? 0,
@@ -1896,6 +1902,83 @@ function toOriginPattern(url) {
     return null;
   }
 }
+// Runs briefly in the page's MAIN world after an element is clicked so we can
+// read React/Vue/Svelte component names and dev source locations that aren't
+// visible from the isolated content-script world. Best-effort: failures return {}.
+async function inspectFrameworkHint(tabId, element) {
+  if (!chrome.scripting?.executeScript || !element)
+    return {};
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN",
+      args: [element.selector || "", element.rect || null],
+      func: (selector, rect) => {
+        try {
+          let el = null;
+          if (selector) {
+            try {
+              el = document.querySelector(selector);
+            } catch {}
+          }
+          if (!el && rect && Number.isFinite(rect.x) && Number.isFinite(rect.y)) {
+            el = document.elementFromPoint(rect.x + Math.max(1, (rect.width || 0) / 2), rect.y + Math.max(1, (rect.height || 0) / 2));
+          }
+          if (!el)
+            return {};
+          const names = [];
+          let source = "";
+          const addName = (name) => {
+            if (typeof name !== "string" || name.length < 2 || names.includes(name))
+              return;
+            names.push(name);
+          };
+          // React Fiber
+          const fiberKey = Object.keys(el).find((k) => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
+          if (fiberKey) {
+            let fiber = el[fiberKey];
+            for (let hops = 0; fiber && hops < 30 && names.length < 5; hops++, fiber = fiber.return) {
+              const type = fiber.type;
+              if (type && typeof type !== "string") {
+                const name = type.displayName || type.name || type.render?.displayName || type.render?.name || type.type?.displayName || type.type?.name;
+                addName(name);
+              }
+              if (!source && fiber._debugSource?.fileName) {
+                const loc = fiber._debugSource;
+                source = loc.lineNumber ? `${loc.fileName}:${loc.lineNumber}` : loc.fileName;
+              }
+            }
+          }
+          // Vue 3
+          if (!names.length && el.__vueParentComponent) {
+            let comp = el.__vueParentComponent;
+            for (let hops = 0; comp && hops < 20 && names.length < 5; hops++, comp = comp.parent) {
+              addName(comp.type?.__name || comp.type?.name);
+              if (!source && comp.type?.__file)
+                source = comp.type.__file;
+            }
+          }
+          // Svelte dev metadata
+          if (!source && el.__svelte_meta?.loc?.file) {
+            const loc = el.__svelte_meta.loc;
+            source = loc.line ? `${loc.file}:${loc.line}` : loc.file;
+          }
+          const out = {};
+          if (names.length)
+            out.component = names.reverse().join(" > ");
+          if (source)
+            out.source = source;
+          return out;
+        } catch {
+          return {};
+        }
+      }
+    });
+    return results?.[0]?.result || {};
+  } catch {
+    return {};
+  }
+}
 function sessionLabel(session) {
   return session?.title || session?.id;
 }
@@ -2111,9 +2194,15 @@ async function runMessageAction(message, tab, sender) {
     // the pick even if the session entry was lost. Never lock without an element.
     if (selectionTabId === undefined || !message.element)
       return { ok: false, error: "Element could not be read. Try selecting it again." };
+    const hint = await inspectFrameworkHint(selectionTabId, message.element);
+    const enriched = {
+      ...message.element,
+      ...(hint.component ? { component: hint.component } : {}),
+      ...(!message.element.source && hint.source ? { source: hint.source } : {})
+    };
     await selectionSessions.set(selectionTabId, {
       phase: "locked",
-      element: message.element,
+      element: enriched,
       viewport: message.viewport || null
     });
     return { ok: true };

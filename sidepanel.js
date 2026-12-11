@@ -378,21 +378,38 @@ function formatAnnotationBlock(entry, index, total) {
   const page = entry?.page || {};
   const comment = asText(entry?.comment, "");
   const lines = [];
+  const push = (label, value) => {
+    if (value !== undefined && value !== null && value !== "")
+      lines.push(`${label}: ${value}`);
+  };
   lines.push(`## Annotation ${index + 1}/${total}`);
   lines.push("");
-  lines.push(`Comment: ${comment || "(no comment)"}`);
-  lines.push(`Page: ${asText(page.title, "(untitled)")}`);
-  lines.push(`URL: ${asText(page.url, "")}`);
-  lines.push(`Selector: ${asText(element.selector, "")}`);
-  lines.push(`Tag: ${asText(element.tag, "")}`);
-  lines.push(`Role: ${asText(element.role, "")}`);
-  lines.push(`Text: ${asText(element.text, "")}`);
-  lines.push(`Aria-label: ${element.ariaLabel ?? ""}`);
-  lines.push(`Id: ${element.id ?? ""}`);
+  push("Comment", comment || "(no comment)");
+  push("Page", asText(page.title, "(untitled)"));
+  push("URL", asText(page.url, ""));
+  push("Selector", asText(element.selector, ""));
+  push("Component", asText(element.component, ""));
+  push("Source", asText(element.source, ""));
+  push("Tag", asText(element.tag, ""));
+  push("Role", asText(element.role, ""));
+  push("Text", asText(element.text, ""));
+  push("Aria-label", asText(element.ariaLabel, ""));
+  push("Id", asText(element.id, ""));
+  push("Class", asText(element.className, ""));
+  push("HTML", asText(element.html, ""));
+  if (element.attributes && typeof element.attributes === "object") {
+    const attrs = Object.entries(element.attributes).map(([k, v]) => `${k}=${v}`).join(", ");
+    push("Attributes", attrs);
+  }
+  if (Array.isArray(element.state) && element.state.length)
+    push("State", element.state.join(", "));
+  if (element.styles && typeof element.styles === "object") {
+    const styles = Object.entries(element.styles).map(([k, v]) => `${k}: ${v}`).join("; ");
+    push("Styles", styles);
+  }
   const rect = formatRect(element.rect);
   if (rect)
     lines.push(`Rect: ${rect}`);
-  lines.push(`Class: ${asText(element.className, "")}`);
   lines.push(`Screenshot: ${entry?.hasScreenshot ? "retained in queue for retry (not embedded in clipboard)" : "none"}`);
   return lines.join("\n");
 }
