@@ -137,11 +137,24 @@
       fakeState.selection = null;
       return { ok: true };
     },
-    get_queue_for_copy: () => ({ ok: true, text: "" })
+    get_queue_for_copy: () => ({ ok: true, text: "" }),
+    get_diagnostics: () => ({
+      ok: true,
+      diagnostics: {
+        extensionVersion: "1.9.0-dev",
+        tabScheme: "https:",
+        hasSiteAccess: true,
+        instances: [
+          { port: 39240, version: "bridge/2.4.0", agent: "bridge", agents: ["claude-code", "antigravity"] }
+        ],
+        errors: []
+      }
+    })
   };
 
   const runtime = {
     id: "dev-preview",
+    getManifest: () => ({ version: "1.9.0-dev" }),
     onMessage: {
       addListener: (fn) => listeners.push(fn)
     },
@@ -162,12 +175,15 @@
 
   const tabs = {
     query: async () => [fakeState.tab],
+    create: ({ url }) => window.open(url, "_blank", "noopener"),
     onActivated: { addListener: () => {} }
   };
 
   const permissions = {
     contains: async () => true,
-    request: async () => true
+    request: async () => true,
+    onAdded: { addListener: () => {} },
+    onRemoved: { addListener: () => {} }
   };
 
   window.chrome = { runtime, windows, tabs, permissions };

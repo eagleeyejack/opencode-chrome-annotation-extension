@@ -14,6 +14,10 @@ const state = {
   searchQuery: "",
   agentFilter: "",
   bridgeBannerDismissed: false,
+  hasSiteAccess: null,
+  settingsOpen: false,
+  diagnostics: null,
+  loadingDiagnostics: false,
   showAllProjects: false,
   chipFit: null,
   animateChips: false,
@@ -79,7 +83,9 @@ const ICON_PATHS = {
   trash: '<path d="M1.8 3.2h8.4M4.4 3.2V2.2h3.2v1M2.8 3.2l.5 6.8h5.4l.5-6.8M4.9 5.4v2.8M7.1 5.4v2.8"/>',
   swap: '<path d="M1.5 4h8.5M8 1.8L10.2 4 8 6.2M10.5 8H2M4 5.8L1.8 8 4 10.2"/>',
   plug: '<path d="M4.2 1.2v2.6M7.8 1.2v2.6M2.6 3.8h6.8v1.8a3.4 3.4 0 0 1-6.8 0V3.8zM6 9v1.8"/>',
-  copy: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><path d="M8.5 3.5v-1a1 1 0 0 0-1-1h-5a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h1"/>'
+  copy: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><path d="M8.5 3.5v-1a1 1 0 0 0-1-1h-5a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h1"/>',
+  settings: '<circle cx="6" cy="6" r="1.9"/><path d="M6 1.2v1.2M6 9.6v1.2M1.2 6h1.2M9.6 6h1.2M2.6 2.6l.85.85M8.55 8.55l.85.85M9.4 2.6l-.85.85M3.45 8.55l-.85.85"/>',
+  back: '<path d="M7.8 2.2L4 6l3.8 3.8"/>'
 };
 
 function icon(name, size = 14) {
@@ -139,7 +145,7 @@ function addedTickNode() {
   ]);
 }
 
-function toast(kind, text, ttl = 4500) {
+function toast(kind, text, ttl = kind === "error" ? 8000 : 4500) {
   state.toast = { kind, text };
   render();
   if (state.toastTimer)
@@ -148,6 +154,14 @@ function toast(kind, text, ttl = 4500) {
     state.toast = null;
     render();
   }, ttl);
+}
+
+function dismissToast() {
+  if (state.toastTimer)
+    clearTimeout(state.toastTimer);
+  state.toastTimer = null;
+  state.toast = null;
+  render();
 }
 
 async function currentTab() {
@@ -161,13 +175,156 @@ async function sendPanelMessage(payload) {
   return chrome.runtime.sendMessage({ ...payload, tabId: tab?.id });
 }
 
-async function ensureOriginAccess() {
-  const granted = await chrome.permissions.contains({ origins: ["<all_urls>"] });
-  if (granted)
+const GITHUB_ISSUES_URL = "https://github.com/eagleeyejack/opencode-chrome-annotation-extension/issues/new";
+
+function extensionVersionLabel() {
+  try {
+    return chrome.runtime?.getManifest?.()?.version || "";
+  } catch {
+    return "";
+  }
+}
+
+function browserSummary() {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+  const chromeMatch = ua.match(/Chrome\/(\d+(?:\.\d+)?)/);
+  const chromeVer = chromeMatch ? `Chrome ${chromeMatch[1]}` : "Chromium";
+  const platform = typeof navigator !== "undefined" ? (navigator.userAgentData?.platform || navigator.platform || "unknown") : "unknown";
+  return `${chromeVer} (${platform})`;
+}
+
+async function syncSiteAccess() {
+  if (!chrome.permissions?.contains)
     return;
-  const requested = await chrome.permissions.request({ origins: ["<all_urls>"] });
-  if (!requested)
-    throw new Error("Site access was denied. The extension needs access to pages to select elements and capture screenshots.");
+  try {
+    const granted = await chrome.permissions.contains({ origins: ["<all_urls>"] });
+    state.hasSiteAccess = Boolean(granted);
+    if (state.settingsOpen)
+      render();
+  } catch {}
+}
+
+chrome.permissions?.onAdded?.addListener(() => { syncSiteAccess(); });
+chrome.permissions?.onRemoved?.addListener(() => { syncSiteAccess(); });
+
+async function grantSiteAccess() {
+  try {
+    if (!chrome.permissions?.request)
+      return;
+    const granted = await chrome.permissions.request({ origins: ["<all_urls>"] });
+    state.hasSiteAccess = Boolean(granted);
+    if (granted)
+      toast("success", "Site access granted");
+    else
+      toast("error", "Site access was denied");
+    await fetchDiagnostics();
+  } catch (error) {
+    toast("error", error?.message || String(error));
+  }
+  render();
+}
+
+async function fetchDiagnostics() {
+  state.loadingDiagnostics = true;
+  if (state.settingsOpen)
+    render();
+  try {
+    const response = await sendPanelMessage({ type: "get_diagnostics" });
+    if (response?.ok && response.diagnostics) {
+      state.diagnostics = response.diagnostics;
+      if (typeof response.diagnostics.hasSiteAccess === "boolean")
+        state.hasSiteAccess = response.diagnostics.hasSiteAccess;
+    }
+  } catch {}
+  state.loadingDiagnostics = false;
+  if (state.settingsOpen)
+    render();
+  return state.diagnostics;
+}
+
+function formatServerSummary(inst) {
+  const agents = Array.isArray(inst?.agents) && inst.agents.length
+    ? inst.agents.map(agentLabel).join(", ")
+    : agentLabel(inst?.agent);
+  const ver = inst?.version || "unknown";
+  const port = inst?.port ? `port ${inst.port}` : "unknown port";
+  return `${ver} · ${agents} (${port})`;
+}
+
+function formatDiagnosticsText(diag, extraError = "") {
+  const data = diag || {};
+  const lines = [
+    `Extension: v${data.extensionVersion || extensionVersionLabel() || "unknown"}`,
+    `Browser: ${browserSummary()}`,
+    `Active tab scheme: ${data.tabScheme || "unknown"}`,
+    `Site access (<all_urls>): ${data.hasSiteAccess === true ? "granted" : data.hasSiteAccess === false ? "not granted" : "unknown"}`
+  ];
+  const instances = Array.isArray(data.instances) ? data.instances : [];
+  if (instances.length) {
+    lines.push("Local servers:");
+    for (const inst of instances)
+      lines.push(`- ${formatServerSummary(inst)}`);
+  } else {
+    lines.push("Local servers: none detected on 127.0.0.1:39240-39260");
+  }
+  if (extraError)
+    lines.push(`Reported error: ${extraError}`);
+  const errors = Array.isArray(data.errors) ? data.errors.slice(0, 10) : [];
+  if (errors.length) {
+    lines.push("Recent session errors:");
+    for (const err of errors) {
+      const time = Number.isFinite(err.timestamp) ? new Date(err.timestamp).toISOString().slice(11, 19) : "";
+      lines.push(`- [${time}] ${err.action || "error"}${err.message ? `: ${err.message}` : ""}`);
+    }
+  } else {
+    lines.push("Recent session errors: none");
+  }
+  return lines.join("\n");
+}
+
+async function copyDiagnostics(extraError = "") {
+  try {
+    const diag = await fetchDiagnostics();
+    await copyTextToClipboard(formatDiagnosticsText(diag, extraError));
+    toast("success", "Diagnostics copied");
+  } catch (error) {
+    toast("error", error?.message || "Failed to copy diagnostics");
+  }
+}
+
+async function openIssueWithDiagnostics(extraError = "") {
+  const diag = await fetchDiagnostics().catch(() => state.diagnostics);
+  const diagText = formatDiagnosticsText(diag, extraError);
+  const shortTitle = extraError
+    ? `Bug: ${String(extraError).replace(/\s+/g, " ").slice(0, 72)}`
+    : "Bug report";
+  const bodyPrefix = "What happened:\n\n\nSteps to reproduce:\n1. \n2. \n\nDiagnostics:\n```\n";
+  const maxBodyLen = 1500;
+  const maxDiagLen = Math.max(200, maxBodyLen - bodyPrefix.length - 5);
+  const trimmedDiag = diagText.length > maxDiagLen ? `${diagText.slice(0, maxDiagLen - 3)}...` : diagText;
+  const body = `${bodyPrefix}${trimmedDiag}\n\`\`\``;
+  const params = new URLSearchParams({ title: shortTitle, body });
+  const url = `${GITHUB_ISSUES_URL}?${params.toString()}`;
+  try {
+    if (chrome.tabs?.create)
+      await chrome.tabs.create({ url });
+    else
+      window.open(url, "_blank", "noopener");
+  } catch {
+    await copyTextToClipboard(diagText).catch(() => {});
+    toast("error", "Could not open GitHub; diagnostics copied to clipboard instead.");
+  }
+}
+
+function openSettings() {
+  state.settingsOpen = true;
+  render();
+  fetchDiagnostics();
+}
+
+function closeSettings() {
+  state.settingsOpen = false;
+  render();
 }
 
 async function refreshState() {
@@ -211,8 +368,13 @@ async function disconnectTab() {
 
 async function startAnnotation() {
   try {
+    if (state.hasSiteAccess !== true && chrome.permissions?.request) {
+      const granted = await chrome.permissions.request({ origins: ["<all_urls>"] });
+      state.hasSiteAccess = Boolean(granted);
+      if (!granted)
+        throw new Error("Site access was denied. The extension needs access to pages to select elements and capture screenshots.");
+    }
     const tab = await currentTab();
-    await ensureOriginAccess();
     const response = await chrome.runtime.sendMessage({ type: "panel_start_annotation", tabId: tab?.id });
     if (!response?.ok)
       toast("error", response?.error || "Failed to start selection");
@@ -570,10 +732,34 @@ function formatRelative(ts) {
 }
 
 function toastNode() {
+  if (state.toast.kind === "error") {
+    return h("div", {
+      className: "toast error",
+      attrs: { role: "alert" }
+    }, [
+      h("div", { className: "toast-row" }, [
+        h("div", { className: "toast-text grow", text: state.toast.text }),
+        h("div", { className: "toast-actions" }, [
+          h("button", {
+            className: "toast-link",
+            text: "Report issue",
+            attrs: { type: "button" },
+            on: { click: () => openIssueWithDiagnostics(state.toast.text) }
+          }),
+          h("button", {
+            className: "toast-close",
+            text: "×",
+            attrs: { type: "button", "aria-label": "Dismiss error", title: "Dismiss" },
+            on: { click: dismissToast }
+          })
+        ])
+      ])
+    ]);
+  }
   return h("div", {
     className: `toast ${state.toast.kind}`,
     text: state.toast.text,
-    attrs: { role: state.toast.kind === "error" ? "alert" : "status" }
+    attrs: { role: "status" }
   });
 }
 
@@ -721,12 +907,20 @@ function queueNode() {
           ? `Send failed (${delivered} of ${total} delivered): ${state.sendFailed.error}. Copy unsent to paste them manually.`
           : `Send failed: ${state.sendFailed.error}. Copy unsent to paste them manually.`
       }),
-      h("button", {
-        className: "btn small primary",
-        attrs: { type: "button" },
-        disabled: state.copying || state.pending,
-        on: { click: copyUnsent }
-      }, [icon("copy"), h("span", { text: state.queue.length === 1 ? "Copy unsent annotation" : `Copy ${state.queue.length} unsent` })])
+      h("div", { className: "row" }, [
+        h("button", {
+          className: "btn small primary",
+          attrs: { type: "button" },
+          disabled: state.copying || state.pending,
+          on: { click: copyUnsent }
+        }, [icon("copy"), h("span", { text: state.queue.length === 1 ? "Copy unsent annotation" : `Copy ${state.queue.length} unsent` })]),
+        h("button", {
+          className: "btn small ghost",
+          text: "Report issue",
+          attrs: { type: "button" },
+          on: { click: () => openIssueWithDiagnostics(state.sendFailed?.error || "") }
+        })
+      ])
     ]));
   }
   const listContainer = h("div", { className: "list cards" });
@@ -903,16 +1097,111 @@ function connectedNode() {
   return root;
 }
 
+function settingsNode() {
+  const diag = state.diagnostics;
+  const instances = Array.isArray(diag?.instances) ? diag.instances : [];
+  const errors = Array.isArray(diag?.errors) ? diag.errors.slice(0, 8) : [];
+  const version = extensionVersionLabel() || diag?.extensionVersion || "";
+  const accessGranted = state.hasSiteAccess === true || diag?.hasSiteAccess === true;
+  const accessKnown = typeof state.hasSiteAccess === "boolean" || typeof diag?.hasSiteAccess === "boolean";
+
+  const root = h("div", { className: "section" });
+  root.appendChild(h("div", { className: "header" }, [
+    h("div", { className: "row" }, [
+      h("button", {
+        className: "icon-btn",
+        attrs: { type: "button", "aria-label": "Back to chats", title: "Back to chats" },
+        on: { click: closeSettings }
+      }, [icon("back")]),
+      h("div", { className: "title", text: "Settings" })
+    ]),
+    version ? h("span", { className: "picker-version", text: `v${version}` }) : null
+  ]));
+
+  const connCard = h("div", { className: "settings-card" }, [
+    h("div", { className: "settings-row" }, [
+      h("span", { className: "settings-label", text: "Local servers" }),
+      h("button", {
+        className: "btn small ghost",
+        text: state.loadingDiagnostics ? "Checking…" : "Refresh",
+        disabled: state.loadingDiagnostics,
+        attrs: { type: "button" },
+        on: { click: fetchDiagnostics }
+      })
+    ]),
+    instances.length
+      ? h("div", { className: "diag-list" }, instances.map((inst) =>
+        h("div", { className: "diag-item", text: formatServerSummary(inst) })))
+      : h("div", {
+        className: "settings-value hint",
+        text: state.loadingDiagnostics ? "Scanning 127.0.0.1:39240–39260…" : "None detected on 127.0.0.1:39240–39260"
+      }),
+    h("div", { className: "settings-row" }, [
+      h("span", { className: "settings-label", text: "Site access" }),
+      h("div", { className: "row" }, [
+        h("span", {
+          className: `status-pill ${accessGranted ? "ok" : "warn"}`,
+          text: accessKnown ? (accessGranted ? "Granted" : "Not granted") : "Unknown"
+        }),
+        !accessGranted ? h("button", {
+          className: "btn small",
+          text: "Grant",
+          attrs: { type: "button" },
+          on: { click: grantSiteAccess }
+        }) : null
+      ])
+    ])
+  ]);
+  root.appendChild(connCard);
+
+  const diagCard = h("div", { className: "settings-card" }, [
+    h("div", { className: "settings-label", text: "Diagnostics" }),
+    h("div", {
+      className: "settings-value hint",
+      text: "Everything stays on your machine. Nothing is sent unless you click Report an issue."
+    }),
+    errors.length
+      ? h("div", { className: "diag-list" }, errors.map((err) => {
+        const time = Number.isFinite(err.timestamp) ? new Date(err.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+        const prefix = time ? `[${time}] ` : "";
+        return h("div", {
+          className: "diag-item",
+          text: `${prefix}${err.action || "error"}${err.message ? `: ${err.message}` : ""}`
+        });
+      }))
+      : h("div", { className: "settings-value hint", text: "No errors recorded this session." }),
+    h("div", { className: "row" }, [
+      h("button", {
+        className: "btn small primary",
+        attrs: { type: "button" },
+        on: { click: () => copyDiagnostics() }
+      }, [icon("copy"), h("span", { text: "Copy diagnostics" })]),
+      h("button", {
+        className: "btn small",
+        text: "Report an issue",
+        attrs: { type: "button" },
+        on: { click: () => openIssueWithDiagnostics() }
+      })
+    ])
+  ]);
+  root.appendChild(diagCard);
+  return root;
+}
+
 function buildUI() {
   const root = h("div", { className: "root" });
   if (state.loading) {
     root.appendChild(h("div", { className: "hint", text: "Loading…", attrs: { role: "status" } }));
     return root;
   }
-  if (state.claim)
+  if (state.claim) {
+    state.settingsOpen = false;
     root.appendChild(connectedNode());
-  else
+  } else if (state.settingsOpen) {
+    root.appendChild(settingsNode());
+  } else {
     root.appendChild(sessionsNode());
+  }
   if (state.toast)
     root.appendChild(toastNode());
   return root;
@@ -993,13 +1282,19 @@ window.addEventListener("resize", () => {
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape")
     return;
-  if (!state.selection)
+  if (state.selection) {
+    event.preventDefault();
+    cancelSelection();
     return;
-  event.preventDefault();
-  cancelSelection();
+  }
+  if (state.settingsOpen) {
+    event.preventDefault();
+    closeSettings();
+  }
 });
 
 (async () => {
+  syncSiteAccess();
   await refreshState();
   fetchSessions();
 })();

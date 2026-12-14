@@ -577,6 +577,73 @@
       .update-banner-actions { display: flex; gap: 6px; align-items: center; }
       .agent-setup-card { gap: 10px; padding: 14px; }
 
+      /* Picker footer, error toast actions, and Settings view */
+      .picker-root { flex: 1 1 auto; }
+      .picker-footer {
+        margin-top: auto;
+        padding-top: 8px;
+        border-top: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .picker-version { color: var(--ink-3); font: 500 11px/1 var(--mono); }
+      .toast-row { display: flex; align-items: flex-start; gap: 10px; }
+      .toast-text { line-height: 1.4; word-break: break-word; }
+      .toast-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+      .toast-link {
+        border: 0;
+        border-radius: var(--r-sm);
+        background: rgba(255, 255, 255, 0.2);
+        color: #ffffff;
+        padding: 4px 8px;
+        font: 650 11px/1.2 var(--sans);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .toast-link:hover { background: rgba(255, 255, 255, 0.3); }
+      .toast-close {
+        border: 0;
+        background: transparent;
+        color: #ffffff;
+        opacity: 0.85;
+        font: 700 15px/1 var(--sans);
+        padding: 2px 4px;
+        cursor: pointer;
+      }
+      .toast-close:hover { opacity: 1; }
+      .settings-card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        border: 1.5px solid var(--line);
+        border-radius: var(--r-lg);
+        background: var(--surface);
+      }
+      .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .settings-label { font-weight: 700; font-size: 12.5px; }
+      .settings-value { font-size: 12px; line-height: 1.4; }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: var(--r-sm);
+        font: 700 11px/1.4 var(--mono);
+      }
+      .status-pill.ok { background: var(--green-tint); color: var(--green); }
+      .status-pill.warn { background: var(--amber-tint); color: var(--amber); }
+      .diag-list { display: flex; flex-direction: column; gap: 4px; }
+      .diag-item {
+        padding: 6px 8px;
+        border-radius: var(--r-sm);
+        background: var(--paper);
+        color: var(--ink-2);
+        font: 500 11px/1.4 var(--mono);
+        word-break: break-word;
+      }
+
       /* Motion */
       @keyframes row-in {
         from { opacity: 0; transform: translateY(3px); }
