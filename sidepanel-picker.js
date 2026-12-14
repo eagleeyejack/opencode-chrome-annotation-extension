@@ -320,8 +320,20 @@ function bulkBarNode() {
   ]);
 }
 
+function pickerFooterNode() {
+  const version = extensionVersionLabel();
+  return h("div", { className: "picker-footer" }, [
+    h("button", {
+      className: "btn small ghost",
+      attrs: { type: "button", title: "Settings and diagnostics" },
+      on: { click: openSettings }
+    }, [icon("settings", 13), h("span", { text: "Settings" })]),
+    version ? h("span", { className: "picker-version", text: `v${version}` }) : null
+  ]);
+}
+
 function sessionsNode() {
-  const root = h("div", { className: "section" });
+  const root = h("div", { className: "section picker-root" });
   root.appendChild(h("div", { className: "header" }, [
     h("div", { className: "row" }, [
       h("img", { attrs: { src: "icons/icon48.png", alt: "", class: "logo" } }),
@@ -340,10 +352,12 @@ function sessionsNode() {
     root.appendChild(bridgeUpdateBannerNode());
   if (!state.fetchingSessionsStarted || state.fetchingSessions) {
     root.appendChild(h("div", { className: "hint", text: "Looking for chats…", attrs: { role: "status" } }));
+    root.appendChild(pickerFooterNode());
     return root;
   }
   if (!Array.isArray(state.sessions) || !state.sessions.length) {
     root.appendChild(emptyStateNode());
+    root.appendChild(pickerFooterNode());
     return root;
   }
   const rawSessions = state.sessions || [];
@@ -402,6 +416,7 @@ function sessionsNode() {
     const connected = state.sessionsContext?.connectedAgents;
     if (Array.isArray(connected) && !connected.includes(state.agentFilter)) {
       root.appendChild(agentSetupCardNode(state.agentFilter));
+      root.appendChild(pickerFooterNode());
       return root;
     }
     root.appendChild(h("div", {
@@ -409,6 +424,7 @@ function sessionsNode() {
       attrs: { role: "status" },
       text: `No ${agentLabel(state.agentFilter)} chats are running right now.`
     }));
+    root.appendChild(pickerFooterNode());
     return root;
   }
   if (groups.length > 1 && projectGroups.length > 0) {
@@ -505,6 +521,7 @@ function sessionsNode() {
   }
   rows.forEach((item, index) => listContainer.appendChild(sessionRowNode(item, index, linkedId)));
   root.appendChild(listContainer);
+  root.appendChild(pickerFooterNode());
   return root;
 }
 
@@ -651,8 +668,8 @@ function emptyStateNode() {
       ]
     }
     : {
-      title: "No annotation server found",
-      text: "Nothing is answering on ports 39240–39260. Your agent can set itself up:",
+      title: "Connect your coding agent",
+      text: "One-time setup — nothing is listening on ports 39240–39260 yet. Your agent can set itself up:",
       steps: [
         "Press Copy setup prompt",
         "Paste it into OpenCode, Claude Code, or Antigravity",

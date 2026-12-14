@@ -7,6 +7,8 @@ function logExtension(message, details) {
   console.log(`[OpenCode] ${message}`, details);
 }
 function warnExtension(message, details) {
+  if (typeof diagnosticLog !== "undefined")
+    diagnosticLog.record("warn", message, typeof details?.error === "string" ? details.error : "");
   if (details === undefined) {
     console.warn(`[OpenCode] ${message}`);
     return;
@@ -26,7 +28,7 @@ async function getActiveTab() {
 var APP_ID = "opencode-chrome-annotation";
 var PORT_START = 39240;
 var PORT_END = 39260;
-var DISCOVERY_TIMEOUT_MS = 200;
+var DISCOVERY_TIMEOUT_MS = 600;
 var CONNECTION_CHECK_INTERVAL_MS = 1e4;
 var CONNECTION_STATUS_TIMEOUT_MS = 1200;
 
@@ -1359,6 +1361,10 @@ async function startSelectionSession(tabId) {
   const tab = await chrome.tabs.get(tabId);
   if (!tab?.id)
     throw new Error("No active tab found");
+  const fileAccessAllowed = typeof tab.url === "string" && tab.url.startsWith("file:") ? await isFileSchemeAccessAllowed() : false;
+  const urlError = checkAnnotatableUrl(tab.url, { fileAccessAllowed });
+  if (urlError)
+    throw new Error(urlError);
   const claim = claimedTabs.get(tabId);
   if (!claim?.baseUrl || !claim?.sessionId)
     throw new Error("Tab is not connected to an OpenCode instance");
@@ -1895,7 +1901,67 @@ function createAnnotationQueueStore() {
   };
 }
 
+// extension-src/diagnostic-log.ts
+var MAX_DIAGNOSTIC_ENTRIES = 20;
+function sanitizeDiagnosticMessage(text) {
+  const clean = String(text || "")
+    .replace(/https?:\/\/(?!(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$))\S+/gi, "<url>")
+    .replace(/\s+/g, " ")
+    .trim();
+  return clean.length > 280 ? `${clean.slice(0, 277)}...` : clean;
+}
+function createDiagnosticLog() {
+  let entries = [];
+  const storageKey = "opencodeChromeAnnotationDiagnostics";
+  function storage() {
+    return chrome.storage?.session || chrome.storage?.local;
+  }
+  async function save() {
+    const area = storage();
+    if (!area)
+      return;
+    await area.set({ [storageKey]: entries });
+  }
+  function normalize(raw) {
+    if (!raw || typeof raw !== "object")
+      return null;
+    return {
+      timestamp: Number.isFinite(raw.timestamp) ? raw.timestamp : Date.now(),
+      level: raw.level === "warn" ? "warn" : "error",
+      action: String(raw.action || ""),
+      message: sanitizeDiagnosticMessage(raw.message)
+    };
+  }
+  return {
+    async restore() {
+      const area = storage();
+      if (!area)
+        return;
+      const result = await area.get(storageKey);
+      const raw = Array.isArray(result?.[storageKey]) ? result[storageKey] : [];
+      entries = raw.map(normalize).filter(Boolean).slice(0, MAX_DIAGNOSTIC_ENTRIES);
+    },
+    record(level, action, message) {
+      const entry = normalize({ timestamp: Date.now(), level, action, message });
+      if (!entry)
+        return null;
+      entries.unshift(entry);
+      entries = entries.slice(0, MAX_DIAGNOSTIC_ENTRIES);
+      save().catch(() => {});
+      return entry;
+    },
+    list() {
+      return entries.slice();
+    },
+    clear() {
+      entries = [];
+      save().catch(() => {});
+    }
+  };
+}
+
 // extension-src/background.ts
+var diagnosticLog = createDiagnosticLog();
 var claimedTabs = createClaimsStore();
 var annotationQueues = createAnnotationQueueStore();
 var extensionVersion = chrome.runtime.getManifest().version;
@@ -1922,7 +1988,8 @@ var MESSAGE_TYPE = {
   SELECTION_PICK: "selection_pick",
   SELECTION_CANCEL: "selection_cancel",
   SELECTION_EXITED: "selection_exited",
-  GET_QUEUE_COPY: "get_queue_for_copy"
+  GET_QUEUE_COPY: "get_queue_for_copy",
+  GET_DIAGNOSTICS: "get_diagnostics"
 };
 function isSupportedMessage(message) {
   const type = typeof message === "object" && message !== null ? message.type : undefined;
@@ -1939,6 +2006,45 @@ function toOriginPattern(url) {
   } catch {
     return null;
   }
+}
+function extractUrlScheme(url) {
+  if (typeof url !== "string" || !url)
+    return "none";
+  try {
+    return new URL(url).protocol || "none";
+  } catch {
+    return "none";
+  }
+}
+async function isFileSchemeAccessAllowed() {
+  if (!chrome.extension?.isAllowedFileSchemeAccess)
+    return false;
+  try {
+    return await new Promise((resolve) => chrome.extension.isAllowedFileSchemeAccess((allowed) => resolve(Boolean(allowed))));
+  } catch {
+    return false;
+  }
+}
+function checkAnnotatableUrl(url, { fileAccessAllowed = false } = {}) {
+  if (typeof url !== "string" || !url)
+    return "Open a website or localhost tab and try again.";
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return "This page cannot be annotated. Open a website or localhost tab and try again.";
+  }
+  if (parsed.protocol === "file:") {
+    if (!fileAccessAllowed)
+      return "To annotate local file:// pages, enable 'Allow access to file URLs' for this extension in chrome://extensions.";
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+    return "Chrome blocks extensions on this page. Switch to any website or localhost tab and try again.";
+  const host = parsed.hostname.toLowerCase();
+  if (host === "chromewebstore.google.com" || host === "chrome.google.com" && parsed.pathname.startsWith("/webstore"))
+    return "Chrome blocks extensions on the Chrome Web Store. Switch to any other website or localhost tab and try again.";
+  return null;
 }
 // Runs briefly in the page's MAIN world after an element is clicked so we can
 // read React/Vue/Svelte component names and dev source locations that aren't
@@ -2312,6 +2418,36 @@ async function runMessageAction(message, tab, sender) {
     const screenshotsRetained = annotations.filter((entry) => entry.hasScreenshot).length;
     return { ok: true, annotations, screenshotsRetained };
   }
+  if (message.type === "get_diagnostics") {
+    const instances = await discoverInstances().catch(() => []);
+    const instanceSummaries = instances.map((item) => {
+      let port = Number(item?.status?.port) || null;
+      if (!port && item?.baseUrl) {
+        try {
+          port = Number(new URL(item.baseUrl).port) || null;
+        } catch {}
+      }
+      return {
+        port,
+        version: typeof item?.status?.version === "string" ? item.status.version : "unknown",
+        agent: item?.status?.agent === "bridge" ? "bridge" : normalizeAgent(item?.status?.agent),
+        ...(Array.isArray(item?.status?.agents) ? { agents: item.status.agents.map(normalizeAgent) } : {})
+      };
+    });
+    const hasSiteAccess = chrome.permissions?.contains
+      ? await chrome.permissions.contains({ origins: ["<all_urls>"] }).catch(() => null)
+      : null;
+    return {
+      ok: true,
+      diagnostics: {
+        extensionVersion,
+        tabScheme: extractUrlScheme(tab?.url),
+        hasSiteAccess,
+        instances: instanceSummaries,
+        errors: diagnosticLog.list()
+      }
+    };
+  }
   const result = await startAnnotationMode(tab);
   if (tab.id && result?.queued > 0)
     await injectConnectionOverlay(tab.id, true);
@@ -2334,6 +2470,7 @@ async function handleMessage(message, sender) {
     return await runMessageAction(message, tab, sender);
   } catch (error) {
     const text = error instanceof Error ? error.message : String(error);
+    diagnosticLog.record("error", message?.type || "message", text);
     if (message.type === "connect_tab_to_session") {
       warnExtension("Failed to connect tab to OpenCode session", {
         tabId: tab?.id,
@@ -2546,6 +2683,7 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
     injectConnectionOverlay(tabId);
 });
 async function restoreClaimState() {
+  await diagnosticLog.restore();
   await selectionSessions.restore();
   await claimedTabs.restore();
   await annotationQueues.restore();

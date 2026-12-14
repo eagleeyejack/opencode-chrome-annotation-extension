@@ -384,4 +384,64 @@ function historyJson(tabId) {
   console.log("PASS 10: analyzeBridgeInstances tracks connectedAgents and flags legacy/outdated bridges");
 }
 
+// ---- 11. restricted page detection ----------------------------------------
+{
+  const restricted = [
+    "chrome://extensions",
+    "edge://settings",
+    "about:blank",
+    "https://chromewebstore.google.com/detail/opencode-annotate/abc",
+    "https://chrome.google.com/webstore/detail/opencode-annotate/abc",
+    ""
+  ];
+  for (const url of restricted) {
+    const err = sandbox.checkAnnotatableUrl(url, { fileAccessAllowed: false });
+    assert.ok(typeof err === "string" && err.length > 0, `11: blocks ${url || "(empty)"}`);
+  }
+  assert.match(
+    sandbox.checkAnnotatableUrl("file:///tmp/index.html", { fileAccessAllowed: false }) || "",
+    /Allow access to file URLs/,
+    "11: explains file URL setting when disabled"
+  );
+  assert.equal(
+    sandbox.checkAnnotatableUrl("file:///tmp/index.html", { fileAccessAllowed: true }),
+    null,
+    "11: allows file URL when file access is enabled"
+  );
+  assert.equal(sandbox.checkAnnotatableUrl("http://localhost:3000/"), null, "11: allows localhost");
+  assert.equal(sandbox.checkAnnotatableUrl("https://example.com/app"), null, "11: allows https");
+  console.log("PASS 11: checkAnnotatableUrl gives friendly errors on restricted pages");
+}
+
+// ---- 12. local diagnostic ring buffer + redacted snapshot ------------------
+{
+  sandbox.diagnosticLog.clear();
+  for (let i = 0; i < 24; i++) {
+    sandbox.diagnosticLog.record("warn", "test_warn", `entry ${i}`);
+  }
+  sandbox.diagnosticLog.record(
+    "error",
+    "panel_start_annotation",
+    "Failed on https://private.internal/secret?token=123 while reaching http://127.0.0.1:39240/claim"
+  );
+  const entries = sandbox.diagnosticLog.list();
+  assert.equal(entries.length, 20, "12: diagnosticLog caps at 20 entries");
+  assert.ok(!entries[0].message.includes("private.internal"), "12: private host redacted");
+  assert.ok(!entries[0].message.includes("token=123"), "12: private query redacted");
+  assert.ok(entries[0].message.includes("<url>"), "12: non-localhost URL replaced with <url>");
+  assert.ok(entries[0].message.includes("http://127.0.0.1:39240/claim"), "12: localhost URL preserved");
+
+  const diagRes = await sandbox.runMessageAction(
+    { type: "get_diagnostics" },
+    { id: 112, url: "https://secret.example.com/private/path?key=abc" },
+    {}
+  );
+  assert.equal(diagRes.ok, true, "12: get_diagnostics returns ok");
+  assert.equal(diagRes.diagnostics.tabScheme, "https:", "12: reports scheme only");
+  const serialized = JSON.stringify(diagRes.diagnostics);
+  assert.ok(!serialized.includes("secret.example.com"), "12: active tab host omitted");
+  assert.ok(!serialized.includes("key=abc"), "12: active tab query omitted");
+  console.log("PASS 12: diagnosticLog bounds/redacts errors and get_diagnostics omits private URLs");
+}
+
 console.log("\nAll send-loss proofs passed: failed sends never drop entries.");
