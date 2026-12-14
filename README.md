@@ -20,16 +20,10 @@ If you are OpenCode:
 2. Add "opencode-annotate" to my global OpenCode config (~/.config/opencode/opencode.json, create it if missing). OpenCode 2 uses the "plugins" key, OpenCode 1 uses "plugin". Keep any entries already there.
 3. Tell me to restart OpenCode.
 
-If you are Claude Code:
+If you are Claude Code or Antigravity:
 The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
-1. Run `npx opencode-annotate@latest claude-bridge --install`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
-2. If that fails (for example Linux without systemd), tell me why and ask me to run `npx opencode-annotate@latest claude-bridge` from my login scripts.
-3. Check the bridge answers `/status` on 127.0.0.1, on a port from 39240 to 39260.
-
-If you are Antigravity:
-The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
-1. Run `npx opencode-annotate@latest antigravity-bridge --install`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
-2. If that fails (for example Linux without systemd), tell me why and ask me to run `npx opencode-annotate@latest antigravity-bridge` from my login scripts.
+1. Run `npx opencode-annotate@latest bridge --install`. On macOS, Windows and Linux it starts the unified bridge (covering both Claude Code and Antigravity) in the background now and at every login.
+2. If that fails (for example Linux without systemd), tell me why and ask me to run `npx opencode-annotate@latest bridge` from my login scripts.
 3. Check the bridge answers `/status` on 127.0.0.1, on a port from 39240 to 39260.
 
 Then tell me to press Try again in the extension's side panel.
@@ -52,23 +46,15 @@ On OpenCode 1, use the `"plugin"` key instead.
 
 On OpenCode 2, sessions are closed in OpenCode itself, not from the extension.
 
-For Claude Code (2.1.224 or later), the bridge has to run in the background, independent of any chat. This starts it now and at every login:
+For Claude Code (2.1.224 or later) and Antigravity, one unified bridge handles both and runs in the background, independent of any chat. This starts it now and at every login on macOS, Windows and Linux:
 
 ```bash
-npx opencode-annotate@latest claude-bridge --install
+npx opencode-annotate@latest bridge --install
 ```
 
-This works on macOS, Windows and Linux (needs `opencode-annotate` 2.2.0 or later). It keeps the bridge running after the terminal or agent chat that ran it closes.
+It keeps the bridge running after the terminal or agent chat that ran it closes (and upgrades any older `claude-bridge` or `antigravity-bridge` login entries automatically).
 
-Your running Claude Code chats then appear in the panel next to OpenCode ones.
-
-For Antigravity, the bridge also runs in the background, independent of any chat. This starts it now and at every login on macOS, Windows and Linux:
-
-```bash
-npx opencode-annotate@latest antigravity-bridge --install
-```
-
-Your Antigravity conversations then appear in the panel alongside OpenCode and Claude Code.
+Your running Claude Code and Antigravity chats then appear in the panel next to OpenCode ones.
 
 Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/opencode-annotate/opcdjaoejpnkalealbpjabflbejpcmjh?hl=en).
 

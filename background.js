@@ -156,14 +156,50 @@ async function postJson(baseUrl, path, body) {
   }
   return payload;
 }
+var MIN_UNIFIED_BRIDGE_VERSION = "2.4.0";
+function isVersionBelow(actual, min) {
+  const a = String(actual || "").split(".").map((n) => parseInt(n, 10) || 0);
+  const b = String(min || "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] || 0) !== (b[i] || 0))
+      return (a[i] || 0) < (b[i] || 0);
+  }
+  return false;
+}
+function analyzeBridgeInstances(instances) {
+  const agents = new Set();
+  const outdatedVersions = [];
+  for (const instance of instances || []) {
+    const status = instance?.status || {};
+    if (Array.isArray(status.agents)) {
+      for (const agent of status.agents)
+        agents.add(normalizeAgent(agent));
+    } else {
+      agents.add(normalizeAgent(status.agent));
+    }
+    const ver = typeof status.version === "string" ? status.version : "";
+    if (/^(claude|antigravity)-bridge\//.test(ver)) {
+      outdatedVersions.push(ver);
+    } else {
+      const match = ver.match(/^bridge\/(\d+\.\d+\.\d+)/);
+      if (match && isVersionBelow(match[1], MIN_UNIFIED_BRIDGE_VERSION))
+        outdatedVersions.push(ver);
+    }
+  }
+  return {
+    connectedAgents: Array.from(agents).sort(),
+    bridgeUpdate: outdatedVersions.length ? { outdated: true, versions: outdatedVersions } : null
+  };
+}
 async function requestSessionState() {
   const instances = await discoverInstances();
   if (!instances.length) {
     return {
       sessions: [],
-      context: { reason: "plugin-not-found", instanceCount: 0 }
+      context: { reason: "plugin-not-found", instanceCount: 0, connectedAgents: [], bridgeUpdate: null }
     };
   }
+  const { connectedAgents, bridgeUpdate } = analyzeBridgeInstances(instances);
   const byId = new Map;
   for (const instance of instances) {
     try {
@@ -188,7 +224,9 @@ async function requestSessionState() {
     sessions,
     context: {
       reason: sessions.length ? undefined : "no-sessions",
-      instanceCount: instances.length
+      instanceCount: instances.length,
+      connectedAgents,
+      bridgeUpdate
     }
   };
 }
@@ -1325,7 +1363,7 @@ async function startSelectionSession(tabId) {
   if (!claim?.baseUrl || !claim?.sessionId)
     throw new Error("Tab is not connected to an OpenCode instance");
   try {
-    await postJson(claim.baseUrl, "/claim", claimRequestBody(tabId, claim.sessionId));
+    await postJson(claim.baseUrl, "/claim", claimRequestBody(tabId, claim.sessionId, claim.agent));
   } catch (error) {
     warnExtension("Failed to refresh upstream tab claim before annotating", {
       tabId,
@@ -1986,8 +2024,8 @@ var SUPPORTED_AGENTS = new Set(["opencode", "claude-code", "antigravity"]);
 function normalizeAgent(agent) {
   return typeof agent === "string" && SUPPORTED_AGENTS.has(agent) ? agent : "opencode";
 }
-function claimRequestBody(tabId, sessionId) {
-  return { tabId, sessionId, extensionVersion };
+function claimRequestBody(tabId, sessionId, agent) {
+  return { tabId, sessionId, extensionVersion, ...(agent ? { agent } : {}) };
 }
 async function ensureSiteAccess(tab) {
   if (!chrome.permissions?.request)
@@ -2034,13 +2072,13 @@ async function sendQueuedAnnotations(tab, { pageToast = true } = {}) {
   let sent = 0;
   try {
     try {
-      await postJson(claim.baseUrl, "/claim", claimRequestBody(tab.id, claim.sessionId));
+      await postJson(claim.baseUrl, "/claim", claimRequestBody(tab.id, claim.sessionId, claim.agent));
     } catch {}
     let failure = null;
     for (const entry of entries) {
       try {
         await postJson(claim.baseUrl, "/annotation", {
-          ...claimRequestBody(tab.id, claim.sessionId),
+          ...claimRequestBody(tab.id, claim.sessionId, claim.agent),
           annotation: {
             comment: entry.comment,
             page: entry.page,
@@ -2219,7 +2257,10 @@ async function runMessageAction(message, tab, sender) {
     if (!sessionId || !baseUrl)
       throw new Error("sessionId and baseUrl are required");
     try {
-      await postJson(baseUrl, "/session/close", { sessionId });
+      await postJson(baseUrl, "/session/close", {
+        sessionId,
+        ...(typeof message.agent === "string" && message.agent ? { agent: message.agent } : {})
+      });
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       if (/session deletion/i.test(text))
@@ -2314,7 +2355,7 @@ async function claimTabForSession(tab, session) {
     sessionLabel: sessionLabel(session),
     baseUrl: session?.baseUrl
   });
-  await postJson(session.baseUrl, "/claim", claimRequestBody(tab.id, session.id));
+  await postJson(session.baseUrl, "/claim", claimRequestBody(tab.id, session.id, session.agent));
   claimedTabs.set(tab.id, {
     sessionId: session.id,
     sessionLabel: sessionLabel(session),
