@@ -13,6 +13,7 @@ const state = {
   activeProject: "",
   searchQuery: "",
   agentFilter: "",
+  bridgeBannerDismissed: false,
   showAllProjects: false,
   chipFit: null,
   animateChips: false,

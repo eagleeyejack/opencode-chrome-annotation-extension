@@ -361,4 +361,27 @@ function historyJson(tabId) {
   console.log("PASS 9: connect_tab_to_session preserves antigravity, claude-code, and opencode agents");
 }
 
+// ---- 10. unified bridge detection + outdated bridge flag -----------------
+{
+  const legacy = sandbox.analyzeBridgeInstances([
+    { baseUrl: "http://127.0.0.1:39240", status: { app: "opencode-chrome-annotation", agent: "claude-code", version: "claude-bridge/0.3.0" } },
+    { baseUrl: "http://127.0.0.1:39241", status: { app: "opencode-chrome-annotation", agent: "antigravity", version: "antigravity-bridge/0.1.0" } },
+  ]);
+  assert.equal(JSON.stringify(legacy.connectedAgents), JSON.stringify(["antigravity", "claude-code"]), "10: legacy agents collected");
+  assert.equal(legacy.bridgeUpdate?.outdated, true, "10: legacy per-agent bridges flagged as outdated");
+
+  const oldUnified = sandbox.analyzeBridgeInstances([
+    { baseUrl: "http://127.0.0.1:39240", status: { app: "opencode-chrome-annotation", agent: "bridge", agents: ["claude-code", "antigravity"], version: "bridge/2.3.9" } },
+  ]);
+  assert.equal(oldUnified.bridgeUpdate?.outdated, true, "10: unified bridge below 2.4.0 flagged as outdated");
+
+  const currentUnified = sandbox.analyzeBridgeInstances([
+    { baseUrl: "http://127.0.0.1:39240", status: { app: "opencode-chrome-annotation", agent: "bridge", agents: ["claude-code", "antigravity"], version: "bridge/2.4.0" } },
+    { baseUrl: "http://127.0.0.1:39241", status: { app: "opencode-chrome-annotation", version: "opencode-annotate-v2/2.5.1" } },
+  ]);
+  assert.equal(JSON.stringify(currentUnified.connectedAgents), JSON.stringify(["antigravity", "claude-code", "opencode"]), "10: unified + opencode connectedAgents collected");
+  assert.equal(currentUnified.bridgeUpdate, null, "10: current unified bridge + OpenCode plugin report no bridge update");
+  console.log("PASS 10: analyzeBridgeInstances tracks connectedAgents and flags legacy/outdated bridges");
+}
+
 console.log("\nAll send-loss proofs passed: failed sends never drop entries.");

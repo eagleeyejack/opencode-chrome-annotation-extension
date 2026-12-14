@@ -70,6 +70,7 @@ async function postCloseSession(session) {
   return sendPanelMessage({
     type: "close_session",
     sessionId: session.id,
+    agent: session.agent,
     baseUrl: session.baseUrl
   });
 }
@@ -335,6 +336,8 @@ function sessionsNode() {
       }, [icon("refresh")])
     ])
   ]));
+  if (state.sessionsContext?.bridgeUpdate?.outdated && !state.bridgeBannerDismissed)
+    root.appendChild(bridgeUpdateBannerNode());
   if (!state.fetchingSessionsStarted || state.fetchingSessions) {
     root.appendChild(h("div", { className: "hint", text: "Looking for chats…", attrs: { role: "status" } }));
     return root;
@@ -396,6 +399,11 @@ function sessionsNode() {
   ]);
   root.appendChild(searchRow);
   if (state.agentFilter && !sessions.length) {
+    const connected = state.sessionsContext?.connectedAgents;
+    if (Array.isArray(connected) && !connected.includes(state.agentFilter)) {
+      root.appendChild(agentSetupCardNode(state.agentFilter));
+      return root;
+    }
     root.appendChild(h("div", {
       className: "hint",
       attrs: { role: "status" },
@@ -508,6 +516,29 @@ function agentTabContent(value) {
 
 // Pasted into OpenCode, Claude Code, or Antigravity so the agent sets up its own side.
 // Keep in step with the "Paste this into your agent" block in both READMEs.
+const BRIDGE_UPDATE_COMMAND = "npx opencode-annotate@latest bridge --install";
+
+const OPENCODE_SETUP_PROMPT = `Set up opencode-annotate so the opencode-annotate Chrome extension can send annotations to OpenCode.
+
+1. Run \`opencode --version\` to see if this is OpenCode 1 or 2.
+2. Add "opencode-annotate" to my global OpenCode config (~/.config/opencode/opencode.json, create it if missing). OpenCode 2 uses the "plugins" key, OpenCode 1 uses "plugin". Keep any entries already there.
+3. Tell me to restart OpenCode, then press Try again in the extension's side panel.`;
+
+function bridgeSetupPrompt(agent) {
+  return `Set up the opencode-annotate unified bridge so the Chrome extension can send annotations to ${agentLabel(agent)} (and any other local agents).
+
+The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
+1. Run \`${BRIDGE_UPDATE_COMMAND}\`. On macOS, Windows and Linux it starts the unified bridge in the background now and at every login (and replaces any older per-agent bridges).
+2. If that fails (for example Linux without systemd), tell me why and ask me to run \`npx opencode-annotate@latest bridge\` from my login scripts.
+3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
+
+Then tell me to press Try again in the extension's side panel.`;
+}
+
+function agentSetupPrompt(agent) {
+  return agent === "opencode" ? OPENCODE_SETUP_PROMPT : bridgeSetupPrompt(agent);
+}
+
 const SETUP_PROMPT = `Set up opencode-annotate so the opencode-annotate Chrome extension can send annotations to you.
 
 If you are OpenCode:
@@ -515,27 +546,97 @@ If you are OpenCode:
 2. Add "opencode-annotate" to my global OpenCode config (~/.config/opencode/opencode.json, create it if missing). OpenCode 2 uses the "plugins" key, OpenCode 1 uses "plugin". Keep any entries already there.
 3. Tell me to restart OpenCode.
 
-If you are Claude Code:
+If you are Claude Code or Antigravity:
 The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
-1. Run \`npx opencode-annotate@latest claude-bridge --install\`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
-2. If that fails (for example Linux without systemd), tell me why and ask me to run \`npx opencode-annotate@latest claude-bridge\` from my login scripts.
-3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
-
-If you are Antigravity:
-The bridge must keep running after this chat closes. Do not start it from your own shell or as a background task in this chat: it stops when the chat ends.
-1. Run \`npx opencode-annotate@latest antigravity-bridge --install\`. On macOS, Windows and Linux it starts the bridge in the background now and at every login.
-2. If that fails (for example Linux without systemd), tell me why and ask me to run \`npx opencode-annotate@latest antigravity-bridge\` from my login scripts.
+1. Run \`${BRIDGE_UPDATE_COMMAND}\`. On macOS, Windows and Linux it starts the unified bridge (covering both Claude Code and Antigravity) in the background now and at every login.
+2. If that fails (for example Linux without systemd), tell me why and ask me to run \`npx opencode-annotate@latest bridge\` from my login scripts.
 3. Check the bridge answers \`/status\` on 127.0.0.1, on a port from 39240 to 39260.
 
 Then tell me to press Try again in the extension's side panel.`;
 
-async function copySetupPrompt() {
+async function copySetupPrompt(promptText = SETUP_PROMPT, label = "OpenCode, Claude Code, or Antigravity") {
   try {
-    await copyTextToClipboard(SETUP_PROMPT);
-    toast("success", "Copied. Paste it into OpenCode, Claude Code, or Antigravity");
+    await copyTextToClipboard(promptText);
+    toast("success", `Copied. Paste it into ${label}`);
   } catch (error) {
     toast("error", error?.message || String(error));
   }
+}
+
+async function copyBridgeUpdateCommand() {
+  try {
+    await copyTextToClipboard(BRIDGE_UPDATE_COMMAND);
+    toast("success", "Copied. Run it in your terminal, then press Refresh");
+  } catch (error) {
+    toast("error", error?.message || String(error));
+  }
+}
+
+function bridgeUpdateBannerNode() {
+  return h("div", { className: "update-banner", attrs: { role: "status" } }, [
+    h("div", { className: "row" }, [
+      h("div", { className: "update-banner-text grow" }, [
+        h("div", { className: "update-banner-title", text: "Bridge update available" }),
+        h("div", {
+          className: "update-banner-sub",
+          text: "Switch to the unified bridge once for Claude Code and Antigravity."
+        })
+      ]),
+      h("button", {
+        className: "icon-btn",
+        text: "×",
+        attrs: { type: "button", "aria-label": "Dismiss update notice", title: "Dismiss" },
+        on: {
+          click: () => {
+            state.bridgeBannerDismissed = true;
+            render();
+          }
+        }
+      })
+    ]),
+    h("div", { className: "update-banner-actions" }, [
+      h("button", {
+        className: "btn small primary",
+        text: "Copy update command",
+        attrs: { type: "button" },
+        on: { click: copyBridgeUpdateCommand }
+      }),
+      h("button", {
+        className: "btn small",
+        text: "Refresh",
+        attrs: { type: "button" },
+        on: { click: fetchSessions }
+      })
+    ])
+  ]);
+}
+
+function agentSetupCardNode(agent) {
+  const name = agentLabel(agent);
+  const text = agent === "opencode"
+    ? "Add the opencode-annotate plugin to your OpenCode config and restart OpenCode."
+    : `Install the unified bridge once so ${name} (and other local agents) appear here.`;
+  return h("div", { className: "agent-setup-card", attrs: { role: "status" } }, [
+    h("div", { className: "row" }, [
+      agentGlyph(agent, 16),
+      h("div", { className: "empty-title", text: `${name} isn't connected yet`, style: { marginBottom: "0" } })
+    ]),
+    h("p", { className: "empty-text", text }),
+    h("div", { className: "row end" }, [
+      h("button", {
+        className: "btn small primary",
+        text: "Copy setup prompt",
+        attrs: { type: "button" },
+        on: { click: () => copySetupPrompt(agentSetupPrompt(agent), name) }
+      }),
+      h("button", {
+        className: "btn small",
+        text: "Try again",
+        attrs: { type: "button" },
+        on: { click: fetchSessions }
+      })
+    ])
+  ]);
 }
 
 function emptyStateNode() {
@@ -561,7 +662,7 @@ function emptyStateNode() {
         className: "btn primary",
         text: "Copy setup prompt",
         attrs: { type: "button" },
-        on: { click: copySetupPrompt }
+        on: { click: () => copySetupPrompt() }
       })
     };
   return h("div", {}, [
